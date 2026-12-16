@@ -1,7 +1,10 @@
 """Client-side rate limiting: never send more requests than an API allows."""
 
+import logging  # NEW
 import time
 from collections import deque
+
+logger = logging.getLogger(__name__)  # NEW
 
 # (max calls, window in seconds). All limits in a list must be respected together.
 JOLPICA_LIMITS = [(4, 1.0), (500, 3600.0)]
@@ -38,5 +41,6 @@ class RateLimiter:
             if sleep_for <= 0:
                 self._calls.append(now)
                 return slept
+            logger.debug("Rate limit reached, sleeping %.2fs", sleep_for)  # NEW
             time.sleep(sleep_for)
             slept += sleep_for
