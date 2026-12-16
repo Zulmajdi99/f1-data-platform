@@ -6,6 +6,7 @@ import time
 import requests
 
 from f1platform import __version__
+from f1platform.rate_limit import RateLimiter  # NEW
 
 # (connect timeout, read timeout) in seconds
 DEFAULT_TIMEOUT = (5, 30)
@@ -24,11 +25,13 @@ class HttpClient:
         timeout: tuple[float, float] = DEFAULT_TIMEOUT,
         max_retries: int = 3,
         backoff_seconds: float = 1.0,
+        rate_limiter: RateLimiter | None = None,  # NEW
     ):
         self.base_url = base_url.rstrip("/")
         self.timeout = timeout
         self.max_retries = max_retries
         self.backoff_seconds = backoff_seconds
+        self.rate_limiter = rate_limiter  # NEW
         self.session = requests.Session()
         self.session.headers.update({
             "User-Agent": USER_AGENT,
@@ -40,6 +43,8 @@ class HttpClient:
         url = f"{self.base_url}/{path.lstrip('/')}"
 
         for attempt in range(self.max_retries + 1):
+            if self.rate_limiter is not None:  # NEW: every attempt counts, retries too
+                self.rate_limiter.wait()
             try:
                 response = self.session.get(url, params=params, timeout=self.timeout)
             except (requests.ConnectionError, requests.Timeout):
