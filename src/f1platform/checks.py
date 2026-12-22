@@ -166,6 +166,33 @@ def check_openf1_session(tables):
     }
 
 
+# ---------- The rules for the telemetry of one driver in one race ----------
+
+def check_lap_distance(telemetry, tolerance=0.05):
+    """Every lap is the same track, so every lap's distance must be close to the middle one."""
+    distance = telemetry.groupby("lap_number")["distance_m"].max()
+    typical = distance.median()
+    bad = distance[(distance / typical - 1).abs() > tolerance]
+    if len(bad):
+        return [f"{len(bad)} laps are not close to {typical:.0f} m, e.g. {bad.head(3).round().to_dict()}"]
+    return []
+
+
+def check_telemetry(telemetry, laps):
+    """Run every rule for one driver. Returns {rule description: list of problems}."""
+    finished = laps[laps["lap_seconds"].notna()]
+    return {
+        "telemetry: not empty": check_not_empty(telemetry),
+        "telemetry: one row per moment": check_unique(telemetry, ["driver_number", "sample_time_utc"]),
+        "telemetry: key columns filled": check_not_null(
+            telemetry, LAP_KEY + ["sample_time_utc", "distance_m", "speed_kph"]),
+        "telemetry: speed 0..400 km/h": check_between(telemetry, "speed_kph", 0, 400),
+        "telemetry: every finished lap has data": check_exists_in(
+            finished, "lap_number", telemetry, "lap_number"),
+        "telemetry: every lap about equally long": check_lap_distance(telemetry),
+    }
+
+
 def print_report(report):
     """Show a tick or a cross for each rule."""
     for rule, problems in report.items():

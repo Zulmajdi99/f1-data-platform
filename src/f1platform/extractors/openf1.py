@@ -11,7 +11,7 @@ logger = logging.getLogger(__name__)
 # so we check endpoint names ourselves.
 KNOWN_ENDPOINTS = {
     "meetings", "sessions", "drivers", "laps", "stints",
-    "pit", "weather", "race_control", "session_result",
+    "pit", "weather", "race_control", "session_result", "car_data",
 }
 
 
@@ -73,3 +73,8 @@ def get_race_control(client: HttpClient, session_key: int) -> list[dict]:
 def get_session_result(client: HttpClient, session_key: int) -> list[dict]:
     """Final classification of one session."""
     return fetch(client, "session_result", session_key=session_key)
+
+
+def get_car_data(client: HttpClient, session_key: int, driver_number: int) -> list[dict]:
+    """Telemetry of one car for a whole session (about 32,000 readings)."""
+    return fetch(client, "car_data", session_key=session_key, driver_number=driver_number)

@@ -9,8 +9,11 @@ Examples:
     python -m f1platform silver-openf1 --year 2024
     python -m f1platform silver-openf1 --year 2024 --session-key 9472
     python -m f1platform crosswalk --season 2024
+    python -m f1platform telemetry --year 2024 --session-key 9550 --drivers 14 63
 """
 import argparse
+
+import requests
 
 from f1platform.bronze import BRONZE_ROOT, read_manifest
 from f1platform.checks import DataQualityError
@@ -21,6 +24,7 @@ from f1platform.landing import land_jolpica_season, land_openf1_session
 from f1platform.logging_config import setup_logging
 from f1platform.silver import SILVER_ROOT, build_jolpica_season
 from f1platform.silver_openf1 import build_openf1_race, build_openf1_year
+from f1platform.telemetry import build_telemetry, land_telemetry
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -57,6 +61,13 @@ def build_parser() -> argparse.ArgumentParser:
     crosswalk_cmd = subparsers.add_parser(
         "crosswalk", help="Build the maps between OpenF1 and Jolpica for one season")
     crosswalk_cmd.add_argument("--season", type=int, required=True, help="e.g. 2024")
+
+    telemetry_cmd = subparsers.add_parser(
+        "telemetry", help="Land and build telemetry for chosen drivers in one OpenF1 race")
+    telemetry_cmd.add_argument("--year", type=int, required=True, help="e.g. 2024")
+    telemetry_cmd.add_argument("--session-key", type=int, required=True, help="e.g. 9550")
+    telemetry_cmd.add_argument("--drivers", type=int, nargs="+", required=True,
+                               help="car numbers, e.g. 14 63")
 
     return parser
 
@@ -211,6 +222,25 @@ def run_crosswalk(args: argparse.Namespace) -> int:
     return 0
 
 
+def run_telemetry(args: argparse.Namespace) -> int:
+    """API -> bronze -> checks -> silver for each chosen driver. One bad driver does not stop the rest."""
+    client = make_openf1_client()
+    built, failed = [], {}
+    for number in args.drivers:
+        try:
+            land_telemetry(client, args.year, args.session_key, [number])
+            built.append(build_telemetry(args.year, args.session_key, number))
+        except (requests.RequestException, FileNotFoundError, DataQualityError) as error:
+            failed[number] = error
+
+    print(f"\nTelemetry for session {args.session_key}: {len(built)} drivers built | {len(failed)} failed")
+    for path in built:
+        print("  ", path.relative_to(SILVER_ROOT).as_posix())
+    for number, error in failed.items():
+        print(f"   FAILED car {number}: {error}")
+    return 1 if failed else 0
+
+
 # command name -> the function that runs it
 COMMANDS = {
     "jolpica": run_jolpica,
@@ -220,6 +250,7 @@ COMMANDS = {
     "silver": run_silver,
     "silver-openf1": run_silver_openf1,
     "crosswalk": run_crosswalk,
+    "telemetry": run_telemetry,
 }
 
 
