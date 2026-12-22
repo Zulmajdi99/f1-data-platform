@@ -8,12 +8,14 @@ Examples:
     python -m f1platform silver --season 2024
     python -m f1platform silver-openf1 --year 2024
     python -m f1platform silver-openf1 --year 2024 --session-key 9472
+    python -m f1platform crosswalk --season 2024
 """
 import argparse
 
 from f1platform.bronze import BRONZE_ROOT, read_manifest
 from f1platform.checks import DataQualityError
 from f1platform.clients import make_jolpica_client, make_openf1_client
+from f1platform.crosswalk import build_crosswalk
 from f1platform.incremental import sync_openf1_races
 from f1platform.landing import land_jolpica_season, land_openf1_session
 from f1platform.logging_config import setup_logging
@@ -51,6 +53,10 @@ def build_parser() -> argparse.ArgumentParser:
     silver_openf1_cmd.add_argument("--year", type=int, required=True, help="e.g. 2024")
     silver_openf1_cmd.add_argument("--session-key", type=int,
                                    help="e.g. 9472; leave out to build every landed race")
+
+    crosswalk_cmd = subparsers.add_parser(
+        "crosswalk", help="Build the maps between OpenF1 and Jolpica for one season")
+    crosswalk_cmd.add_argument("--season", type=int, required=True, help="e.g. 2024")
 
     return parser
 
@@ -184,6 +190,27 @@ def run_silver_openf1(args: argparse.Namespace) -> int:
     return 0
 
 
+def run_crosswalk(args: argparse.Namespace) -> int:
+    """Match OpenF1 and Jolpica races, drivers and teams for one season."""
+    try:
+        paths = build_crosswalk(args.season)
+    except FileNotFoundError as error:
+        print(f"\nCannot build the crosswalk: {error}")
+        print("It needs these commands first:")
+        for command in (f"jolpica --season {args.season}", f"silver --season {args.season}",
+                        f"openf1-sync --year {args.season}", f"silver-openf1 --year {args.season}"):
+            print(f"   python -m f1platform {command}")
+        return 1
+    except DataQualityError as error:
+        print(f"\nQuality gate FAILED, nothing was written: {error}")
+        return 1
+
+    print(f"\nDone: {len(paths)} crosswalk tables written for {args.season}")
+    for path in paths.values():
+        print("  ", path.relative_to(SILVER_ROOT).as_posix())
+    return 0
+
+
 # command name -> the function that runs it
 COMMANDS = {
     "jolpica": run_jolpica,
@@ -192,6 +219,7 @@ COMMANDS = {
     "manifest": run_manifest,
     "silver": run_silver,
     "silver-openf1": run_silver_openf1,
+    "crosswalk": run_crosswalk,
 }
 
 

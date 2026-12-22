@@ -1,0 +1,123 @@
+"""Crosswalks: small dictionaries that translate OpenF1 ids into Jolpica ids.
+
+races:   session_key               <-> (season, round)
+drivers: (season, driver_number)    -> driver_id
+teams:   (season, team_name)        -> constructor_id
+"""
+import pandas as pd
+
+from f1platform.checks import (
+    check_group_size,
+    check_not_empty,
+    check_not_null,
+    check_unique,
+    raise_if_failed,
+)
+from f1platform.silver import load_latest, read_silver, silver_path, write_silver
+
+MAX_MINUTES_APART = 12 * 60   # start times can move (rain!), but never by half a day
+
+
+# ---------- Building the maps ----------
+
+def match_races(calendar, races):
+    """One row per OpenF1 race with its Jolpica round, matched by start time."""
+    sessions = pd.DataFrame([race for race in calendar if not race.get("is_cancelled")])
+    sessions["openf1_start_utc"] = pd.to_datetime(
+        sessions["date_start"], format="ISO8601", utc=True).astype("datetime64[us, UTC]")
+    sessions["session_key"] = sessions["session_key"].astype("Int64")
+
+    pairs = sessions[["session_key", "openf1_start_utc"]].merge(
+        races[["season", "round", "race_name", "race_start_utc"]], how="cross")
+    apart = (pairs["openf1_start_utc"] - pairs["race_start_utc"]).dt.total_seconds() / 60
+    pairs["minutes_apart"] = apart.round().astype("Int64")
+
+    close = pairs[pairs["minutes_apart"].abs() <= MAX_MINUTES_APART]
+    columns = ["season", "round", "session_key", "race_name", "openf1_start_utc", "minutes_apart"]
+    return close[columns].sort_values(["season", "round"]).reset_index(drop=True)
+
+
+def match_entries(openf1_drivers, race_map, results):
+    """One row per driver per race with the names from both sources.
+    A driver that Jolpica does not have gets an empty driver_id, so the checks can catch it."""
+    entries = openf1_drivers.merge(race_map[["session_key", "season", "round"]], on="session_key")
+    jolpica = results[["season", "round", "car_number", "driver_code", "driver_id", "constructor_id"]]
+    return entries.merge(
+        jolpica, how="left",
+        left_on=["season", "round", "driver_number"], right_on=["season", "round", "car_number"],
+        suffixes=("_openf1", "_jolpica"))
+
+
+def driver_map(entries):
+    """One row per car number per season."""
+    columns = ["season", "driver_number", "driver_id"]
+    return entries.groupby(columns).size().rename("races").astype("Int64").reset_index()
+
+
+def team_map(entries):
+    """One row per OpenF1 team name per season."""
+    columns = ["season", "team_name", "constructor_id"]
+    return entries[columns].dropna().drop_duplicates().sort_values(columns).reset_index(drop=True)
+
+
+# ---------- Checks ----------
+
+def check_same_codes(entries):
+    """The three-letter codes were not used for matching, so they are an independent proof."""
+    both = entries[entries["driver_id"].notna()]
+    bad = both[both["driver_code_openf1"] != both["driver_code_jolpica"]]
+    if len(bad):
+        columns = ["round", "driver_number", "driver_code_openf1", "driver_code_jolpica"]
+        return [f"{len(bad)} entries with different codes, e.g. {bad[columns].head(3).to_dict('records')}"]
+    return []
+
+
+def check_crosswalk(sessions_expected, race_map, entries, drivers, teams):
+    """Run every rule. Returns {rule description: list of problems}."""
+    found = set(race_map["session_key"])
+    lost = sorted(set(sessions_expected) - found)
+    return {
+        "races: every session has a round": [f"no round for sessions {lost[:3]}"] if lost else [],
+        "races: one round per session": check_unique(race_map, ["session_key"]),
+        "races: one session per round": check_unique(race_map, ["season", "round"]),
+        "entries: not empty": check_not_empty(entries),
+        "entries: every driver found in Jolpica": check_not_null(entries, ["driver_id"]),
+        "entries: driver codes agree": check_same_codes(entries),
+        "drivers: one driver per car number": check_unique(drivers, ["season", "driver_number"]),
+        "teams: one constructor per team name": check_unique(teams, ["season", "team_name"]),
+        "teams: one team name per constructor": check_unique(teams, ["season", "constructor_id"]),
+        "teams: 9..12 teams": check_group_size(teams, ["season"], 9, 12),
+    }
+
+
+# ---------- Silver -> crosswalk ----------
+
+def load_openf1_drivers(season, session_keys, silver_root=None):
+    """The OpenF1 driver lists of every race that is already in silver."""
+    frames = []
+    for key in session_keys:
+        partitions = {"year": season, "session_key": key}
+        if silver_path("openf1", "drivers", partitions, silver_root).exists():
+            frames.append(read_silver("openf1", "drivers", partitions, silver_root))
+    if not frames:
+        raise FileNotFoundError(f"No OpenF1 silver drivers for {season}")
+    return pd.concat(frames, ignore_index=True)
+
+
+def build_crosswalk(season, bronze_root=None, silver_root=None):
+    """Build and save the three maps for one season. Writes nothing if any check fails.
+    Returns {table: silver path}."""
+    _, _, calendar = load_latest("openf1", "sessions", {"year": season}, bronze_root)
+    races = read_silver("jolpica", "races", {"season": season}, silver_root)
+    results = read_silver("jolpica", "results", {"season": season}, silver_root)
+    expected = [race["session_key"] for race in calendar if not race.get("is_cancelled")]
+
+    race_map = match_races(calendar, races)
+    openf1_drivers = load_openf1_drivers(season, race_map["session_key"], silver_root)
+    entries = match_entries(openf1_drivers, race_map, results)
+    drivers, teams = driver_map(entries), team_map(entries)
+
+    raise_if_failed(check_crosswalk(expected, race_map, entries, drivers, teams))
+
+    return {table: write_silver(df, "crosswalk", table, {"season": season}, silver_root)
+            for table, df in {"races": race_map, "drivers": drivers, "teams": teams}.items()}
