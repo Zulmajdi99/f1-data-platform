@@ -4,20 +4,23 @@ Examples:
     python -m f1platform jolpica --season 2024
     python -m f1platform openf1 --year 2024 --session-key 9472
     python -m f1platform manifest
+    python -m f1platform silver --season 2024
 """
 import argparse
 
 from f1platform.bronze import BRONZE_ROOT, read_manifest
+from f1platform.checks import DataQualityError
 from f1platform.clients import make_jolpica_client, make_openf1_client
 from f1platform.landing import land_jolpica_season, land_openf1_session
 from f1platform.logging_config import setup_logging
+from f1platform.silver import SILVER_ROOT, build_jolpica_season
 
 
 def build_parser() -> argparse.ArgumentParser:
     """Describe every command and option the tool understands."""
     parser = argparse.ArgumentParser(
         prog="f1platform",
-        description="F1 data platform: land raw API data in bronze.",
+        description="F1 data platform: land raw API data in bronze, build clean silver tables.",
     )
     subparsers = parser.add_subparsers(dest="command", required=True)
 
@@ -29,6 +32,9 @@ def build_parser() -> argparse.ArgumentParser:
     openf1_cmd.add_argument("--session-key", type=int, required=True, help="e.g. 9472")
 
     subparsers.add_parser("manifest", help="Show what is in bronze")
+
+    silver_cmd = subparsers.add_parser("silver", help="Build clean silver tables for one Jolpica season")
+    silver_cmd.add_argument("--season", type=int, required=True, help="e.g. 2024")
 
     return parser
 
@@ -90,11 +96,30 @@ def run_manifest(args: argparse.Namespace) -> int:
     return 0
 
 
+def run_silver(args: argparse.Namespace) -> int:
+    """Bronze -> quality checks -> silver for one Jolpica season."""
+    try:
+        paths = build_jolpica_season(args.season)
+    except FileNotFoundError as error:
+        print(f"\nCannot build silver: {error}")
+        print(f"Land the season first: python -m f1platform jolpica --season {args.season}")
+        return 1
+    except DataQualityError as error:
+        print(f"\nQuality gate FAILED, nothing was written: {error}")
+        return 1
+
+    print(f"\nDone: {len(paths)} silver tables written for Jolpica season {args.season}")
+    for path in paths.values():
+        print("  ", path.relative_to(SILVER_ROOT).as_posix())
+    return 0
+
+
 # command name -> the function that runs it
 COMMANDS = {
     "jolpica": run_jolpica,
     "openf1": run_openf1,
     "manifest": run_manifest,
+    "silver": run_silver,
 }
 
 
