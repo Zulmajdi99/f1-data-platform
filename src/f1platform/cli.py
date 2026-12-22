@@ -22,6 +22,7 @@ from f1platform.crosswalk import build_crosswalk
 from f1platform.incremental import sync_openf1_races
 from f1platform.landing import land_jolpica_season, land_openf1_session
 from f1platform.logging_config import setup_logging
+from f1platform.settings import settings
 from f1platform.silver import SILVER_ROOT, build_jolpica_season
 from f1platform.silver_openf1 import build_openf1_race, build_openf1_year
 from f1platform.telemetry import build_telemetry, land_telemetry
@@ -257,5 +258,5 @@ COMMANDS = {
 def main(argv: list[str] | None = None) -> int:
     """Read the command line, run the chosen command, return an exit code (0 = OK)."""
     args = build_parser().parse_args(argv)
-    setup_logging("INFO")
+    setup_logging(settings.log_level)
     return COMMANDS[args.command](args)

@@ -104,9 +104,8 @@ def test_unfinished_last_lap_needs_no_tyre():
 
 
 def test_overlapping_stints_are_caught():
-    race = fake_race()
-    race["stints"][0]["lap_end"] = 3   # lap 3 now has two tyres
-    tables = clean_tables(race)
+    tables = clean_tables(fake_race())
+    tables["stints"].loc[0, "lap_end"] = 3   # lap 3 now has two tyres
     assert checks.check_one_tyre_per_lap(tables["laps"], tables["stints"]) != []
 
 
@@ -139,3 +138,33 @@ def test_build_year_continues_after_a_bad_race(tmp_path):
     built, failed = openf1.build_openf1_year(2024, tmp_path / "bronze", tmp_path / "silver")
     assert built == [2]
     assert list(failed) == [1]
+
+
+# ---------- Stints that claim the same lap ----------
+
+def stint(number, start, end):
+    return {"session_key": 1, "driver_number": 30, "stint_number": number,
+            "lap_start": start, "lap_end": end, "compound": "SOFT", "tyre_age_at_start": 0}
+
+
+def kept(stints):
+    df = openf1.stints_to_frame(stints)
+    return df[["stint_number", "lap_start", "lap_end"]].values.tolist()
+
+
+def test_normal_stints_are_not_changed():
+    assert kept([stint(1, 1, 20), stint(2, 21, 57)]) == [[1, 1, 20], [2, 21, 57]]
+
+
+def test_melbourne_2025_later_stint_wins_and_impossible_stint_is_dropped():
+    stints = [stint(1, 1, 1), stint(2, 2, 2), stint(3, 3, 1), stint(4, 2, 2), stint(5, 3, 3)]
+    assert kept(stints) == [[1, 1, 1], [4, 2, 2], [5, 3, 3]]
+
+
+def test_earlier_stint_is_cut_short():
+    assert kept([stint(1, 1, 12), stint(2, 10, 30)]) == [[1, 1, 9], [2, 10, 30]]
+
+
+def test_overlaps_are_never_mixed_between_drivers():
+    other = {**stint(1, 1, 30), "driver_number": 44}
+    assert kept([stint(1, 1, 30), other]) == [[1, 1, 30], [1, 1, 30]]

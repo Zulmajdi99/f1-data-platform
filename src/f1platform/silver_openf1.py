@@ -48,6 +48,21 @@ STINTS_COLUMNS = {
 }
 
 
+def remove_overlaps(stints):
+    """Sometimes two stints claim the same lap (Melbourne 2025, car 30). The later one wins:
+    the earlier stint is cut short, and dropped if no laps are left."""
+    df = stints.sort_values(["session_key", "driver_number", "stint_number"])
+    df = df[df["lap_end"] >= df["lap_start"]].copy()          # e.g. "lap 3 to lap 1" is impossible
+
+    # Walk from the last stint to the first, remembering the earliest start seen so far
+    driver = ["session_key", "driver_number"]
+    earliest = df[::-1].groupby(driver)["lap_start"].cummin()
+    later_start = earliest[::-1].groupby([df[key] for key in driver]).shift(-1)
+    overlap = (later_start <= df["lap_end"]).fillna(False)
+    df.loc[overlap, "lap_end"] = later_start[overlap] - 1
+    return df[df["lap_end"] >= df["lap_start"]].reset_index(drop=True)
+
+
 def stints_to_frame(records):
     """One row per driver per stint (a run of laps on the same set of tyres)."""
     df = tidy(
@@ -55,7 +70,7 @@ def stints_to_frame(records):
         ints=["session_key", "driver_number", "stint_number",
               "lap_start", "lap_end", "tyre_age_at_start"],
     )
-    return df.sort_values(["session_key", "driver_number", "stint_number"]).reset_index(drop=True)
+    return remove_overlaps(df)
 
 
 # ---------- Drivers: who is in which car in this session ----------

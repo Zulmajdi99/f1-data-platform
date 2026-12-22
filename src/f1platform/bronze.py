@@ -4,9 +4,9 @@ import json
 from datetime import UTC, datetime
 from pathlib import Path
 
-# src/f1platform/bronze.py -> parents[2] is the project folder
-PROJECT_ROOT = Path(__file__).resolve().parents[2]
-BRONZE_ROOT = PROJECT_ROOT / "data" / "bronze"
+from f1platform.settings import settings
+
+BRONZE_ROOT = settings.data_dir / "bronze"
 MANIFEST_NAME = "_manifest.jsonl"
 
 

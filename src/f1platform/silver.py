@@ -142,7 +142,7 @@ def qualifying_to_frame(races):
     return df.sort_values(["season", "round", "position"]).reset_index(drop=True)
 
 
-# ---------- Race schedule (fixes Jolpica's local date + UTC time mix) ----------
+# ---------- Race schedule ----------
 
 RACES_COLUMNS = {
     "season": "season",
@@ -150,29 +150,36 @@ RACES_COLUMNS = {
     "raceName": "race_name",
     "Circuit.circuitId": "circuit_id",
     "Circuit.Location.long": "longitude",
-    "date": "race_date_local",   # Jolpica gives the LOCAL calendar date...
-    "time": "race_time_utc",     # ...but the time in UTC ("06:00:00Z"); missing for old seasons
+    "date": "race_date_local",   # Jolpica gives the UTC date; we turn it into the local date below
+    "time": "race_time_utc",     # "06:00:00Z"; missing for old seasons
+}
+
+# Mistakes in Jolpica, found by comparing with OpenF1. {(season, round, wrong start): right start}
+# The wrong value is part of the key, so nothing happens once Jolpica repairs it.
+START_CORRECTIONS = {
+    (2024, 22, "2024-11-23 06:00:00Z"): "2024-11-24 06:00:00Z",   # Las Vegas: local date, UTC time
 }
 
 
 def races_to_frame(races):
-    """One row per race. race_start_utc fixes Jolpica's local-date + UTC-time mix."""
+    """One row per race, with the exact start in UTC and the calendar date at the track."""
     raw = pd.json_normalize(races)
     df = tidy(raw, RACES_COLUMNS, ints=["season", "round"], floats=["longitude"])
     longitude = df.pop("longitude")
 
-    # 1. Glue local date + UTC time (can be one day off, e.g. Las Vegas)
-    glued = pd.to_datetime(df["race_date_local"] + " " + df.pop("race_time_utc"),
+    # 1. Glue date + time, and repair the known mistakes
+    given = df["race_date_local"] + " " + df.pop("race_time_utc")
+    fixed = [START_CORRECTIONS.get((season, round_, text), text)
+             for season, round_, text in zip(df["season"], df["round"], given, strict=True)]
+    start = pd.to_datetime(pd.Series(fixed, index=df.index, dtype="str"),
                            format="%Y-%m-%d %H:%M:%SZ", utc=True)
-    df["race_date_local"] = pd.to_datetime(df["race_date_local"], format="%Y-%m-%d").astype("datetime64[us]")
+    df["race_start_utc"] = start.astype("datetime64[us, UTC]")   # fixed unit = stable schema
 
-    # 2. Sun clock: 15 degrees of longitude ~ 1 hour. Estimate the local calendar day.
+    # 2. Sun clock: 15 degrees of longitude ~ 1 hour. Gives the calendar day at the track.
     sun_offset = pd.to_timedelta(longitude / 15, unit="h")
-    approx_local_day = (glued + sun_offset).dt.tz_localize(None).dt.normalize()
-
-    # 3. If the estimate disagrees with Jolpica's local date, shift by the difference (0 or +-1 day)
-    day_fix = df["race_date_local"] - approx_local_day
-    df["race_start_utc"] = (glued + day_fix).astype("datetime64[us, UTC]")  # fixed unit = stable schema
+    local_day = (start + sun_offset).dt.tz_localize(None).dt.normalize()
+    given_day = pd.to_datetime(df["race_date_local"], format="%Y-%m-%d")
+    df["race_date_local"] = local_day.fillna(given_day).astype("datetime64[us]")   # no time? keep the date
 
     return df.sort_values(["season", "round"]).reset_index(drop=True)
 

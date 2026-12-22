@@ -96,7 +96,16 @@ def test_old_season_without_codes_or_fastest_laps_still_works():
     assert df["fastest_lap_seconds"].isna().all()
 
 
-def test_las_vegas_local_date_is_fixed_to_utc():
+def test_las_vegas_2023_utc_date_is_kept():
+    race = {"season": "2023", "round": "21", "raceName": "Las Vegas Grand Prix",
+            "Circuit": {"circuitId": "vegas", "Location": {"long": "-115.173"}},
+            "date": "2023-11-19", "time": "06:00:00Z"}
+    df = silver.races_to_frame([race])
+    assert df.loc[0, "race_start_utc"] == pd.Timestamp("2023-11-19 06:00", tz="UTC")
+    assert df.loc[0, "race_date_local"] == pd.Timestamp("2023-11-18")   # Saturday evening there
+
+
+def test_las_vegas_2024_mistake_in_jolpica_is_repaired():
     race = {"season": "2024", "round": "22", "raceName": "Las Vegas Grand Prix",
             "Circuit": {"circuitId": "vegas", "Location": {"long": "-115.173"}},
             "date": "2024-11-23", "time": "06:00:00Z"}
