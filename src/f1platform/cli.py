@@ -5,6 +5,7 @@ Examples:
     python -m f1platform openf1 --year 2024 --session-key 9472
     python -m f1platform manifest
     python -m f1platform silver --season 2024
+    python -m f1platform silver-openf1 --year 2024 --session-key 9472
 """
 import argparse
 
@@ -14,6 +15,7 @@ from f1platform.clients import make_jolpica_client, make_openf1_client
 from f1platform.landing import land_jolpica_season, land_openf1_session
 from f1platform.logging_config import setup_logging
 from f1platform.silver import SILVER_ROOT, build_jolpica_season
+from f1platform.silver_openf1 import build_openf1_race
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -35,6 +37,11 @@ def build_parser() -> argparse.ArgumentParser:
 
     silver_cmd = subparsers.add_parser("silver", help="Build clean silver tables for one Jolpica season")
     silver_cmd.add_argument("--season", type=int, required=True, help="e.g. 2024")
+
+    silver_openf1_cmd = subparsers.add_parser(
+        "silver-openf1", help="Build clean silver tables for one OpenF1 race")
+    silver_openf1_cmd.add_argument("--year", type=int, required=True, help="e.g. 2024")
+    silver_openf1_cmd.add_argument("--session-key", type=int, required=True, help="e.g. 9472")
 
     return parser
 
@@ -114,12 +121,32 @@ def run_silver(args: argparse.Namespace) -> int:
     return 0
 
 
+def run_silver_openf1(args: argparse.Namespace) -> int:
+    """Bronze -> quality checks -> silver for one OpenF1 race."""
+    try:
+        paths = build_openf1_race(args.year, args.session_key)
+    except FileNotFoundError as error:
+        print(f"\nCannot build silver: {error}")
+        print(f"Land the session first: python -m f1platform openf1 "
+              f"--year {args.year} --session-key {args.session_key}")
+        return 1
+    except DataQualityError as error:
+        print(f"\nQuality gate FAILED, nothing was written: {error}")
+        return 1
+
+    print(f"\nDone: {len(paths)} silver tables written for OpenF1 session {args.session_key}")
+    for path in paths.values():
+        print("  ", path.relative_to(SILVER_ROOT).as_posix())
+    return 0
+
+
 # command name -> the function that runs it
 COMMANDS = {
     "jolpica": run_jolpica,
     "openf1": run_openf1,
     "manifest": run_manifest,
     "silver": run_silver,
+    "silver-openf1": run_silver_openf1,
 }
 
 
