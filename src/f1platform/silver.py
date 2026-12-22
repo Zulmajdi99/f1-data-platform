@@ -5,6 +5,7 @@ from pathlib import Path
 import pandas as pd
 
 from f1platform.bronze import BRONZE_ROOT
+from f1platform.checks import check_jolpica_season, raise_if_failed
 
 
 # ---------- Reading bronze ----------
@@ -213,3 +214,64 @@ def constructors_to_frame(records):
 def circuits_to_frame(records):
     df = tidy(pd.json_normalize(records), CIRCUITS_COLUMNS, floats=["latitude", "longitude"])
     return df.sort_values("circuit_id").reset_index(drop=True)
+
+
+# ---------- Writing silver (Parquet) ----------
+
+SILVER_ROOT = BRONZE_ROOT.parent / "silver"   # data/silver, next to data/bronze
+SILVER_FILENAME = "part.parquet"              # fixed name: a rerun replaces it
+
+
+def silver_path(source, table, partitions, root=None):
+    """e.g. data/silver/jolpica/results/season=2024/part.parquet"""
+    root = Path(root) if root is not None else SILVER_ROOT
+    folder = root / source / table
+    for key, value in partitions.items():
+        folder = folder / f"{key}={value}"
+    return folder / SILVER_FILENAME
+
+
+def write_silver(df, source, table, partitions, root=None):
+    """Save a clean table as Parquet. Unlike bronze, silver may be replaced:
+    it can always be rebuilt from bronze."""
+    path = silver_path(source, table, partitions, root)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(".tmp")
+    df.to_parquet(tmp, index=False)   # write the full file first...
+    tmp.replace(path)                  # ...then swap it in (never a half-written file)
+    return path
+
+
+def read_silver(source, table, partitions, root=None):
+    """Read a silver table back into pandas."""
+    return pd.read_parquet(silver_path(source, table, partitions, root))
+
+
+JOLPICA_BUILDERS = {
+    "results": results_to_frame,
+    "sprint": sprint_to_frame,
+    "qualifying": qualifying_to_frame,
+    "races": races_to_frame,
+    "drivers": drivers_to_frame,
+    "constructors": constructors_to_frame,
+    "circuits": circuits_to_frame,
+}
+
+
+def build_jolpica_season(season, bronze_root=None, silver_root=None):
+    """Bronze -> checks -> silver for one Jolpica season.
+    Writes nothing at all if any check fails. Returns {table: silver path}."""
+    partitions = {"season": season}
+
+    # 1. Build every table in memory
+    tables = {}
+    for table, build in JOLPICA_BUILDERS.items():
+        _, _, data = load_latest("jolpica", table, partitions, bronze_root)
+        tables[table] = build(data)
+
+    # 2. Quality gate: stop here if anything looks wrong
+    raise_if_failed(check_jolpica_season(tables))
+
+    # 3. Only now write silver
+    return {table: write_silver(df, "jolpica", table, partitions, silver_root)
+            for table, df in tables.items()}
