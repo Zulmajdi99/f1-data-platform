@@ -1,14 +1,14 @@
 """Tests for the bronze writer and manifest. Everything is written to a temporary folder."""
 import functools
 import json
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 import pytest
 
 from f1platform import bronze, landing
 from f1platform.bronze import build_bronze_path, fingerprint, read_manifest, write_bronze
 
-FIXED_TIME = datetime(2024, 3, 2, 15, 30, 0, 123456, tzinfo=timezone.utc)
+FIXED_TIME = datetime(2024, 3, 2, 15, 30, 0, 123456, tzinfo=UTC)
 
 
 def test_build_bronze_path_layout(tmp_path):

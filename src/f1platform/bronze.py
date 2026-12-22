@@ -1,7 +1,7 @@
 """Bronze layer: save raw API responses to disk, exactly as received."""
 import hashlib
 import json
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 # src/f1platform/bronze.py -> parents[2] is the project folder
@@ -12,7 +12,7 @@ MANIFEST_NAME = "_manifest.jsonl"
 
 def utc_now() -> datetime:
     """The current time in UTC (we store every time in UTC)."""
-    return datetime.now(timezone.utc)
+    return datetime.now(UTC)
 
 
 def build_bronze_path(source: str, endpoint: str, partitions: dict,

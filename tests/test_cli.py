@@ -1,12 +1,11 @@
 """Tests for the command-line tool: argument parsing, exit codes and printed output."""
 import functools
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
 from f1platform import bronze, cli
 from f1platform.bronze import read_manifest, write_bronze
-
 
 # ---------- argparse: reading the command line ----------
 
@@ -67,7 +66,7 @@ def test_manifest_on_empty_bronze(temp_bronze, capsys):
 
 def test_manifest_spots_same_and_changed_data(temp_bronze, monkeypatch, capsys):
     # Each write gets its own moment, one second apart, so file names never clash.
-    start = datetime(2024, 1, 1, tzinfo=timezone.utc)
+    start = datetime(2024, 1, 1, tzinfo=UTC)
     moments = (start + timedelta(seconds=i) for i in range(100))
     monkeypatch.setattr(bronze, "utc_now", lambda: next(moments))
 

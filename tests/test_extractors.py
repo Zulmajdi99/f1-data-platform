@@ -5,7 +5,6 @@ import requests
 from f1platform.extractors import jolpica, openf1
 from fakes import FakeApiClient, FakeResponse
 
-
 # ---------- Jolpica: paging ----------
 
 def jolpica_page(total, limit, offset, races):

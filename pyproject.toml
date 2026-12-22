@@ -13,7 +13,18 @@ where = ["src"]
 
 
 [project.optional-dependencies]
-dev = ["pytest"]
+dev = ["pytest", "ruff"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+extend-exclude = ["notebooks"]
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F", "I", "B", "UP"]   # errors, pyflakes, import order, bugbear, modern syntax
+
+[tool.ruff.lint.isort]
+known-first-party = ["f1platform", "fakes"]

@@ -8,7 +8,6 @@ import pandas as pd
 from f1platform.bronze import BRONZE_ROOT
 from f1platform.checks import check_jolpica_season, raise_if_failed
 
-
 # ---------- Reading bronze ----------
 
 def partition_folder(source, endpoint, partitions, root=None):
