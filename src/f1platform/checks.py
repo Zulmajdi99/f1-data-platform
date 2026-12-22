@@ -111,6 +111,48 @@ def check_jolpica_season(tables):
     }
 
 
+# ---------- The rules for one OpenF1 race ----------
+
+DRIVER_KEY = ["session_key", "driver_number"]
+LAP_KEY = ["session_key", "driver_number", "lap_number"]
+
+
+def check_one_tyre_per_lap(laps, stints):
+    """Every lap must fall inside exactly one stint."""
+    pairs = laps[LAP_KEY].merge(stints, on=DRIVER_KEY)
+    inside = pairs[pairs["lap_number"].between(pairs["lap_start"], pairs["lap_end"])]
+    found = inside.groupby(LAP_KEY).size()
+    counts = found.reindex(laps.set_index(LAP_KEY).index, fill_value=0)
+    bad = counts[counts != 1]
+    if len(bad):
+        return [f"{len(bad)} laps without exactly one stint, e.g. {bad.head(3).to_dict()}"]
+    return []
+
+
+def check_openf1_session(tables):
+    """Run every rule for one race. Returns {rule description: list of problems}."""
+    drivers, laps, stints = tables["drivers"], tables["laps"], tables["stints"]
+    pit, weather, result = tables["pit"], tables["weather"], tables["session_result"]
+
+    return {
+        "drivers: one row per driver": check_unique(drivers, DRIVER_KEY),
+        "laps: one row per driver per lap": check_unique(laps, LAP_KEY),
+        "laps: key columns filled": check_not_null(laps, LAP_KEY),
+        "laps: at least 40 s": check_between(laps, "lap_seconds", 40, float("inf")),
+        "stints: one row per driver per stint": check_unique(stints, DRIVER_KEY + ["stint_number"]),
+        "laps -> stints: exactly one tyre per lap": check_one_tyre_per_lap(laps, stints),
+        "weather: track temperature 0..80 C": check_between(weather, "track_temp_c", 0, 80),
+        "result: one row per driver": check_unique(result, DRIVER_KEY),
+        "result: exactly one winner": check_group_size(
+            result[result["position"] == 1], ["session_key"], 1, 1),
+        # cross-table: no orphans
+        "laps -> drivers": check_exists_in(laps, "driver_number", drivers, "driver_number"),
+        "stints -> drivers": check_exists_in(stints, "driver_number", drivers, "driver_number"),
+        "pit -> drivers": check_exists_in(pit, "driver_number", drivers, "driver_number"),
+        "result -> drivers": check_exists_in(result, "driver_number", drivers, "driver_number"),
+    }
+
+
 def print_report(report):
     """Show a tick or a cross for each rule."""
     for rule, problems in report.items():

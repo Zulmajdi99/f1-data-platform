@@ -53,11 +53,11 @@ def lap_time_to_seconds(text):
     return seconds
 
 
-def tidy(raw, columns, ints=(), floats=(), dates=(), lap_times=()):
+def tidy(raw, columns, ints=(), floats=(), dates=(), lap_times=(), bools=(), timestamps=()):
     """Keep and rename the wanted columns, then give each one its proper type.
 
     columns: {bronze name: silver name}. Columns missing in bronze become empty.
-    ints / floats / dates / lap_times: silver column names of that type.
+    ints / floats / dates / lap_times / bools / timestamps: silver column names of that type.
     Every other column becomes text.
     """
     df = raw.reindex(columns=list(columns)).rename(columns=columns)
@@ -70,6 +70,11 @@ def tidy(raw, columns, ints=(), floats=(), dates=(), lap_times=()):
             df[col] = pd.to_datetime(df[col], format="%Y-%m-%d").astype("datetime64[us]")
         elif col in lap_times:
             df[col] = df[col].map(lap_time_to_seconds).astype("float64")
+        elif col in bools:
+            df[col] = df[col].astype("boolean")   # True / False / empty
+        elif col in timestamps:
+            # "ISO8601" accepts times both with and without fractions of a second
+            df[col] = pd.to_datetime(df[col], format="ISO8601", utc=True).astype("datetime64[us, UTC]")
         else:
             df[col] = df[col].astype("str")
     return df
