@@ -1,4 +1,5 @@
 """Silver layer: read the newest bronze files and turn them into clean, typed tables."""
+import hashlib
 import json
 from pathlib import Path
 
@@ -67,7 +68,7 @@ def tidy(raw, columns, ints=(), floats=(), dates=(), lap_times=()):
         elif col in floats:
             df[col] = pd.to_numeric(df[col]).astype("float64")
         elif col in dates:
-            df[col] = pd.to_datetime(df[col], format="%Y-%m-%d")
+            df[col] = pd.to_datetime(df[col], format="%Y-%m-%d").astype("datetime64[us]")
         elif col in lap_times:
             df[col] = df[col].map(lap_time_to_seconds).astype("float64")
         else:
@@ -159,7 +160,7 @@ def races_to_frame(races):
     # 1. Glue local date + UTC time (can be one day off, e.g. Las Vegas)
     glued = pd.to_datetime(df["race_date_local"] + " " + df.pop("race_time_utc"),
                            format="%Y-%m-%d %H:%M:%SZ", utc=True)
-    df["race_date_local"] = pd.to_datetime(df["race_date_local"], format="%Y-%m-%d")
+    df["race_date_local"] = pd.to_datetime(df["race_date_local"], format="%Y-%m-%d").astype("datetime64[us]")
 
     # 2. Sun clock: 15 degrees of longitude ~ 1 hour. Estimate the local calendar day.
     sun_offset = pd.to_timedelta(longitude / 15, unit="h")
@@ -167,7 +168,7 @@ def races_to_frame(races):
 
     # 3. If the estimate disagrees with Jolpica's local date, shift by the difference (0 or +-1 day)
     day_fix = df["race_date_local"] - approx_local_day
-    df["race_start_utc"] = glued + day_fix
+    df["race_start_utc"] = (glued + day_fix).astype("datetime64[us, UTC]")  # fixed unit = stable schema
 
     return df.sort_values(["season", "round"]).reset_index(drop=True)
 
@@ -275,3 +276,10 @@ def build_jolpica_season(season, bronze_root=None, silver_root=None):
     # 3. Only now write silver
     return {table: write_silver(df, "jolpica", table, partitions, silver_root)
             for table, df in tables.items()}
+
+
+# ---------- Proof helpers ----------
+
+def file_sha256(path):
+    """Fingerprint of a file's exact bytes. Same bytes -> same fingerprint."""
+    return hashlib.sha256(Path(path).read_bytes()).hexdigest()
