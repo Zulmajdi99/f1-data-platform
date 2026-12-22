@@ -1,0 +1,6 @@
+# Store text files with LF in git; Windows gets CRLF when it checks them out
+* text=auto
+
+# Binary files: never touch
+*.parquet binary
+*.png binary
