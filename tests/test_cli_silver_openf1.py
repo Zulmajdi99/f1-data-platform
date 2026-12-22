@@ -36,3 +36,17 @@ def test_quality_failure_returns_1(monkeypatch, capsys):
     monkeypatch.setattr(cli, "build_openf1_race", fake_build)
     assert cli.main(COMMAND) == 1
     assert "Quality gate FAILED" in capsys.readouterr().out
+
+
+def test_whole_year_reports_failures(monkeypatch, capsys):
+    monkeypatch.setattr(cli, "build_openf1_year", lambda year: ([9472], {9480: "1 check(s) failed"}))
+    assert cli.main(["silver-openf1", "--year", "2024"]) == 1
+    out = capsys.readouterr().out
+    assert "1 races built | 1 stopped by the quality gate" in out
+    assert "9480: 1 check(s) failed" in out
+
+
+def test_whole_year_without_bronze_says_what_to_run(monkeypatch, capsys):
+    monkeypatch.setattr(cli, "build_openf1_year", lambda year: ([], {}))
+    assert cli.main(["silver-openf1", "--year", "2030"]) == 1
+    assert "openf1-sync --year 2030" in capsys.readouterr().out

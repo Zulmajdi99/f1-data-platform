@@ -6,6 +6,7 @@ Examples:
     python -m f1platform openf1-sync --year 2024 --dry-run
     python -m f1platform manifest
     python -m f1platform silver --season 2024
+    python -m f1platform silver-openf1 --year 2024
     python -m f1platform silver-openf1 --year 2024 --session-key 9472
 """
 import argparse
@@ -17,7 +18,7 @@ from f1platform.incremental import sync_openf1_races
 from f1platform.landing import land_jolpica_season, land_openf1_session
 from f1platform.logging_config import setup_logging
 from f1platform.silver import SILVER_ROOT, build_jolpica_season
-from f1platform.silver_openf1 import build_openf1_race
+from f1platform.silver_openf1 import build_openf1_race, build_openf1_year
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -46,9 +47,10 @@ def build_parser() -> argparse.ArgumentParser:
     silver_cmd.add_argument("--season", type=int, required=True, help="e.g. 2024")
 
     silver_openf1_cmd = subparsers.add_parser(
-        "silver-openf1", help="Build clean silver tables for one OpenF1 race")
+        "silver-openf1", help="Build clean silver tables for one OpenF1 race, or a whole year")
     silver_openf1_cmd.add_argument("--year", type=int, required=True, help="e.g. 2024")
-    silver_openf1_cmd.add_argument("--session-key", type=int, required=True, help="e.g. 9472")
+    silver_openf1_cmd.add_argument("--session-key", type=int,
+                                   help="e.g. 9472; leave out to build every landed race")
 
     return parser
 
@@ -147,8 +149,24 @@ def run_silver(args: argparse.Namespace) -> int:
     return 0
 
 
+def run_silver_openf1_year(year: int) -> int:
+    """Build every landed race and report which ones the quality gate stopped."""
+    built, failed = build_openf1_year(year)
+    if not built and not failed:
+        print(f"\nNo OpenF1 races in bronze for {year}.")
+        print(f"Land them first: python -m f1platform openf1-sync --year {year}")
+        return 1
+
+    print(f"\nOpenF1 {year}: {len(built)} races built | {len(failed)} stopped by the quality gate")
+    for session_key, reason in failed.items():
+        print(f"   {session_key}: {reason}")
+    return 1 if failed else 0
+
+
 def run_silver_openf1(args: argparse.Namespace) -> int:
-    """Bronze -> quality checks -> silver for one OpenF1 race."""
+    """Bronze -> quality checks -> silver for one OpenF1 race, or every landed race of a year."""
+    if args.session_key is None:
+        return run_silver_openf1_year(args.year)
     try:
         paths = build_openf1_race(args.year, args.session_key)
     except FileNotFoundError as error:

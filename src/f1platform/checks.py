@@ -117,8 +117,18 @@ DRIVER_KEY = ["session_key", "driver_number"]
 LAP_KEY = ["session_key", "driver_number", "lap_number"]
 
 
+def check_not_empty(df):
+    """The table must have at least one row."""
+    return [] if len(df) else ["the table is empty"]
+
+
 def check_one_tyre_per_lap(laps, stints):
-    """Every lap must fall inside exactly one stint."""
+    """Every completed lap must fall inside exactly one stint.
+
+    Laps without a time are skipped: when a driver retires, OpenF1 lists the lap
+    they never finished, but their last stint ends on the lap before.
+    """
+    laps = laps[laps["lap_seconds"].notna()]
     pairs = laps[LAP_KEY].merge(stints, on=DRIVER_KEY)
     inside = pairs[pairs["lap_number"].between(pairs["lap_start"], pairs["lap_end"])]
     found = inside.groupby(LAP_KEY).size()
@@ -135,12 +145,15 @@ def check_openf1_session(tables):
     pit, weather, result = tables["pit"], tables["weather"], tables["session_result"]
 
     return {
+        "drivers: not empty": check_not_empty(drivers),
+        "laps: not empty": check_not_empty(laps),
+        "result: not empty": check_not_empty(result),
         "drivers: one row per driver": check_unique(drivers, DRIVER_KEY),
         "laps: one row per driver per lap": check_unique(laps, LAP_KEY),
         "laps: key columns filled": check_not_null(laps, LAP_KEY),
         "laps: at least 40 s": check_between(laps, "lap_seconds", 40, float("inf")),
         "stints: one row per driver per stint": check_unique(stints, DRIVER_KEY + ["stint_number"]),
-        "laps -> stints: exactly one tyre per lap": check_one_tyre_per_lap(laps, stints),
+        "laps -> stints: exactly one tyre per completed lap": check_one_tyre_per_lap(laps, stints),
         "weather: track temperature 0..80 C": check_between(weather, "track_temp_c", 0, 80),
         "result: one row per driver": check_unique(result, DRIVER_KEY),
         "result: exactly one winner": check_group_size(

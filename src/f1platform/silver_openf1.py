@@ -1,8 +1,8 @@
 """Silver tables for OpenF1: one session (e.g. one race) at a time."""
 import pandas as pd
 
-from f1platform.checks import check_openf1_session, raise_if_failed
-from f1platform.silver import load_latest, tidy, write_silver
+from f1platform.checks import DataQualityError, check_openf1_session, raise_if_failed
+from f1platform.silver import load_latest, partition_folder, tidy, write_silver
 
 # ---------- Laps: one row per driver per lap ----------
 
@@ -209,3 +209,22 @@ def build_openf1_race(year, session_key, bronze_root=None, silver_root=None):
 
     return {table: write_silver(df, "openf1", table, partitions, silver_root)
             for table, df in tables.items()}
+
+
+def landed_races(year, bronze_root=None):
+    """Session keys of every race with lap data in bronze for one year, lowest first."""
+    folder = partition_folder("openf1", "laps", {"year": year}, bronze_root)
+    return sorted(int(path.name.split("=")[1]) for path in folder.glob("session_key=*"))
+
+
+def build_openf1_year(year, bronze_root=None, silver_root=None):
+    """Build silver for every landed race of one year. Each race has its own quality gate.
+    Returns ([session keys built], {session key: reason it failed})."""
+    built, failed = [], {}
+    for session_key in landed_races(year, bronze_root):
+        try:
+            build_openf1_race(year, session_key, bronze_root, silver_root)
+            built.append(session_key)
+        except (DataQualityError, FileNotFoundError) as error:
+            failed[session_key] = str(error)   # one bad race must not stop the others
+    return built, failed

@@ -36,10 +36,10 @@ def fake_race():
     }
 
 
-def land(root, race):
+def land(root, race, key=1):
     """Write the fake race as bronze files (same envelope as the real bronze writer)."""
     for endpoint, data in race.items():
-        folder = root / "openf1" / endpoint / "year=2024" / "session_key=1"
+        folder = root / "openf1" / endpoint / "year=2024" / f"session_key={key}"
         folder.mkdir(parents=True)
         text = json.dumps({"metadata": {"endpoint": endpoint}, "data": data})
         (folder / "20240302T000000_000000Z.json").write_text(text, encoding="utf-8")
@@ -82,7 +82,9 @@ def test_clean_race_passes_every_rule():
 
 
 @pytest.mark.parametrize("rule, break_it", [
-    ("laps -> stints: exactly one tyre per lap", lambda race: race["stints"].pop()),
+    ("laps -> stints: exactly one tyre per completed lap", lambda race: race["stints"].pop()),
+    ("laps: not empty", lambda race: race["laps"].clear()),
+    ("result: not empty", lambda race: race["session_result"].clear()),
     ("laps: one row per driver per lap", lambda race: race["laps"].append(race["laps"][0])),
     ("laps -> drivers", lambda race: race["drivers"].pop()),
     ("result: exactly one winner", lambda race: race["session_result"][1].update(position=1)),
@@ -91,6 +93,14 @@ def test_each_problem_is_caught(rule, break_it):
     race = fake_race()
     break_it(race)
     assert checks.check_openf1_session(clean_tables(race))[rule] != []
+
+
+def test_unfinished_last_lap_needs_no_tyre():
+    """A retiring driver has one more lap than their last stint, and that lap has no time."""
+    race = fake_race()
+    race["laps"].append({"session_key": 1, "driver_number": 44, "lap_number": 5, "lap_duration": None})
+    tables = clean_tables(race)
+    assert checks.check_one_tyre_per_lap(tables["laps"], tables["stints"]) == []
 
 
 def test_overlapping_stints_are_caught():
@@ -119,3 +129,13 @@ def test_failed_gate_writes_nothing(tmp_path):
     with pytest.raises(DataQualityError):
         openf1.build_openf1_race(**RACE, bronze_root=tmp_path / "bronze", silver_root=tmp_path / "silver")
     assert not (tmp_path / "silver").exists()
+
+
+def test_build_year_continues_after_a_bad_race(tmp_path):
+    bad = fake_race()
+    bad["stints"].pop()
+    land(tmp_path / "bronze", bad, key=1)
+    land(tmp_path / "bronze", fake_race(), key=2)
+    built, failed = openf1.build_openf1_year(2024, tmp_path / "bronze", tmp_path / "silver")
+    assert built == [2]
+    assert list(failed) == [1]
