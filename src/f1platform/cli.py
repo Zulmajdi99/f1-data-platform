@@ -3,6 +3,7 @@
 Examples:
     python -m f1platform jolpica --season 2024
     python -m f1platform openf1 --year 2024 --session-key 9472
+    python -m f1platform openf1-sync --year 2024 --dry-run
     python -m f1platform manifest
     python -m f1platform silver --season 2024
     python -m f1platform silver-openf1 --year 2024 --session-key 9472
@@ -12,6 +13,7 @@ import argparse
 from f1platform.bronze import BRONZE_ROOT, read_manifest
 from f1platform.checks import DataQualityError
 from f1platform.clients import make_jolpica_client, make_openf1_client
+from f1platform.incremental import sync_openf1_races
 from f1platform.landing import land_jolpica_season, land_openf1_session
 from f1platform.logging_config import setup_logging
 from f1platform.silver import SILVER_ROOT, build_jolpica_season
@@ -32,6 +34,11 @@ def build_parser() -> argparse.ArgumentParser:
     openf1_cmd = subparsers.add_parser("openf1", help="Land one OpenF1 session in bronze")
     openf1_cmd.add_argument("--year", type=int, required=True, help="e.g. 2024")
     openf1_cmd.add_argument("--session-key", type=int, required=True, help="e.g. 9472")
+
+    sync_cmd = subparsers.add_parser("openf1-sync", help="Land only the missing OpenF1 races of a year")
+    sync_cmd.add_argument("--year", type=int, required=True, help="e.g. 2024")
+    sync_cmd.add_argument("--limit", type=int, help="land at most this many races")
+    sync_cmd.add_argument("--dry-run", action="store_true", help="only show the list, download nothing")
 
     subparsers.add_parser("manifest", help="Show what is in bronze")
 
@@ -68,6 +75,25 @@ def run_openf1(args: argparse.Namespace) -> int:
     print(f"\nDone: {len(paths)} files saved for OpenF1 session {args.session_key}")
     print_paths(paths)
     return 0
+
+
+def run_openf1_sync(args: argparse.Namespace) -> int:
+    """Land only the races that are finished and not complete in bronze."""
+    client = make_openf1_client()
+    result = sync_openf1_races(client, args.year, limit=args.limit, dry_run=args.dry_run)
+
+    print(f"\nMissing races in {args.year}: {len(result['missing'])}")
+    if args.dry_run:
+        for race in result["missing"]:
+            print(f"   {race['session_key']}  {race['date_start'][:10]}  {race['location']}")
+        return 0
+
+    still_missing = len(result["missing"]) - len(result["landed"])
+    print(f"Landed: {len(result['landed'])} | failed: {len(result['failed'])} | "
+          f"still missing: {still_missing}")
+    for race in result["failed"]:
+        print(f"   FAILED {race['session_key']} {race['location']} (run the command again to retry)")
+    return 1 if result["failed"] else 0
 
 
 def run_manifest(args: argparse.Namespace) -> int:
@@ -144,6 +170,7 @@ def run_silver_openf1(args: argparse.Namespace) -> int:
 COMMANDS = {
     "jolpica": run_jolpica,
     "openf1": run_openf1,
+    "openf1-sync": run_openf1_sync,
     "manifest": run_manifest,
     "silver": run_silver,
     "silver-openf1": run_silver_openf1,
