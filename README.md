@@ -4,7 +4,7 @@
 
 An end-to-end Formula 1 data platform, built step by step. It downloads race data from two
 public APIs, keeps every raw response, checks the quality, and turns it into clean tables that
-can be queried with SQL.
+can be queried with SQL. The clean tables are loaded into a PostgreSQL star schema.
 
 ## How it works
 
@@ -15,7 +15,9 @@ can be queried with SQL.
                                                     │
                                                 CROSSWALK    links the ids of both sources
                                                     │
-                                                 DuckDB      SQL on the files, no server
+                                    ┌───────────────┴───────────────┐
+                                 DuckDB                      GOLD: PostgreSQL
+                          SQL on the files, no server          star schema
 ```
 
 | Layer | What it holds | Rule |
@@ -23,6 +25,21 @@ can be queried with SQL.
 | Bronze | Raw API responses (JSON) and a logbook of every download | Only add, never change |
 | Silver | Clean, typed tables (Parquet) | Written only if every check passes; can always be rebuilt |
 | Crosswalk | Maps between OpenF1 and Jolpica races, drivers and teams | One match each, no gaps |
+| Gold | PostgreSQL star schema | Must match silver: rows and sums are compared after every load |
+
+### The star schema
+
+| Table | One row is | Rows (2023-2026) |
+|---|---|---|
+| `dim_race`, `dim_driver`, `dim_team`, `dim_circuit` | one race, driver, team or circuit | 93, 51, 14, 26 |
+| `fact_race_result` | one driver in one race | 1,904 |
+| `fact_sprint_result` | one driver in one sprint | 492 |
+| `fact_lap` | one lap of one driver, with its tyre and tyre age | 104,280 |
+| `fact_pit_stop` | one pit stop of one driver | 3,279 |
+
+Dimensions are upserted, so their keys never change. Facts are replaced per season in one
+transaction. Alembic migrations in `migrations/` describe every change to the tables.
+Telemetry stays in Parquet, because it is too large to be worth copying.
 
 ## What is in the lake
 
@@ -67,6 +84,22 @@ python -m f1platform telemetry --year 2024 --session-key 9550 --drivers 14 63
 
 See what you have: `python -m f1platform manifest`
 
+### The warehouse
+
+Needs PostgreSQL (built with version 18). Create a user and a database:
+
+```sql
+CREATE ROLE f1_user LOGIN PASSWORD 'choose_a_password';
+CREATE DATABASE f1 OWNER f1_user;
+```
+
+Put the password in `.env` (see Settings), then create the tables and load every season in silver:
+
+```
+alembic upgrade head
+python -m f1platform warehouse
+```
+
 ## Settings
 
 The defaults work without any setup. To change one, copy `.env.example` to `.env` and edit it.
@@ -75,6 +108,9 @@ The defaults work without any setup. To change one, copy `.env.example` to `.env
 |---|---|---|
 | `F1_DATA_DIR` | `data` | Folder for bronze and silver |
 | `F1_LOG_LEVEL` | `INFO` | How much the tool prints |
+| `F1_DB_PASSWORD` | none | PostgreSQL password, needed only for the warehouse |
+| `F1_DB_HOST`, `F1_DB_PORT` | `localhost`, `5432` | Where PostgreSQL runs |
+| `F1_DB_NAME`, `F1_DB_USER` | `f1`, `f1_user` | Database and user |
 
 ## Tests
 
@@ -83,7 +119,8 @@ python -m pytest
 ruff check .
 ```
 
-The tests never use the internet. GitHub Actions runs them on every push.
+The tests never use the internet. GitHub Actions runs them on every push. There it also starts a
+PostgreSQL server for the warehouse tests, which are skipped on a laptop.
 
 ## Lessons from the real data
 
@@ -98,7 +135,7 @@ The tests never use the internet. GitHub Actions runs them on every push.
 - [x] Phase 1: API clients, bronze layer, command-line tool, offline tests
 - [x] Phase 2: Silver layer and quality checks
 - [x] Phase 3: Data lake with DuckDB, incremental loads, crosswalks and telemetry
-- [ ] Phase 4: PostgreSQL star schema
+- [x] Phase 4: PostgreSQL star schema with migrations, safe reloads and checks against silver
 - [ ] Later: Airflow, machine learning, API, dashboard
 
 This is an unofficial, personal learning project. It is not connected to Formula 1.

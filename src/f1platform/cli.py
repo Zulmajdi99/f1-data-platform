@@ -10,15 +10,20 @@ Examples:
     python -m f1platform silver-openf1 --year 2024 --session-key 9472
     python -m f1platform crosswalk --season 2024
     python -m f1platform telemetry --year 2024 --session-key 9550 --drivers 14 63
+    python -m f1platform warehouse
+    python -m f1platform warehouse --season 2024
 """
 import argparse
 
 import requests
+from sqlalchemy.exc import OperationalError, ProgrammingError
 
 from f1platform.bronze import BRONZE_ROOT, read_manifest
-from f1platform.checks import DataQualityError
+from f1platform.checks import DataQualityError, print_report
 from f1platform.clients import make_jolpica_client, make_openf1_client
 from f1platform.crosswalk import build_crosswalk
+from f1platform.database import DatabaseNotConfiguredError, make_engine
+from f1platform.dimensions import seasons_in_silver
 from f1platform.incremental import sync_openf1_races
 from f1platform.landing import land_jolpica_season, land_openf1_session
 from f1platform.logging_config import setup_logging
@@ -26,6 +31,7 @@ from f1platform.settings import settings
 from f1platform.silver import SILVER_ROOT, build_jolpica_season
 from f1platform.silver_openf1 import build_openf1_race, build_openf1_year
 from f1platform.telemetry import build_telemetry, land_telemetry
+from f1platform.warehouse import check_warehouse, load_warehouse
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -69,6 +75,10 @@ def build_parser() -> argparse.ArgumentParser:
     telemetry_cmd.add_argument("--session-key", type=int, required=True, help="e.g. 9550")
     telemetry_cmd.add_argument("--drivers", type=int, nargs="+", required=True,
                                help="car numbers, e.g. 14 63")
+
+    warehouse_cmd = subparsers.add_parser(
+        "warehouse", help="Load silver into PostgreSQL and check that both match")
+    warehouse_cmd.add_argument("--season", type=int, help="e.g. 2024; leave out to load every season")
 
     return parser
 
@@ -242,6 +252,42 @@ def run_telemetry(args: argparse.Namespace) -> int:
     return 1 if failed else 0
 
 
+def run_warehouse(args: argparse.Namespace) -> int:
+    """Silver -> PostgreSQL, then compare the two."""
+    seasons = [args.season] if args.season else seasons_in_silver()
+    if not seasons:
+        print("\nSilver is empty. Build it first (see the README).")
+        return 1
+    try:
+        engine = make_engine()
+        changed, loaded = load_warehouse(engine, seasons)
+        report = check_warehouse(engine, seasons)
+    except DatabaseNotConfiguredError as error:
+        print(f"\nCannot connect: {error}")
+        return 1
+    except OperationalError as error:
+        print(f"\nCannot connect to PostgreSQL. Is it running, and are the port and password "
+              f"in .env right?\n{error.orig}")
+        return 1
+    except ProgrammingError as error:
+        print(f"\nThe tables are not up to date. Run: alembic upgrade head\n{error.orig}")
+        return 1
+    except FileNotFoundError as error:
+        print(f"\nSomething is missing in silver, so this season was not loaded: {error}")
+        return 1
+
+    print("\nDimensions, rows added or changed:")
+    for table, count in changed.items():
+        print(f"   {table:<20} {count:>7}")
+    for season, tables in loaded.items():
+        print(f"Facts of {season}, rows loaded:")
+        for table, count in tables.items():
+            print(f"   {table:<20} {count:>7}")
+    print("\nWarehouse compared with silver:")
+    print_report(report)
+    return 1 if any(report.values()) else 0
+
+
 # command name -> the function that runs it
 COMMANDS = {
     "jolpica": run_jolpica,
@@ -252,6 +298,7 @@ COMMANDS = {
     "silver-openf1": run_silver_openf1,
     "crosswalk": run_crosswalk,
     "telemetry": run_telemetry,
+    "warehouse": run_warehouse,
 }
 
 
