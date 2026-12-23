@@ -4,6 +4,7 @@ Examples:
     python -m f1platform jolpica --season 2024
     python -m f1platform openf1 --year 2024 --session-key 9472
     python -m f1platform openf1-sync --year 2024 --dry-run
+    python -m f1platform fastf1-sync --season 2021 --limit 1
     python -m f1platform manifest
     python -m f1platform silver --season 2024
     python -m f1platform silver-openf1 --year 2024
@@ -24,6 +25,7 @@ from f1platform.clients import make_jolpica_client, make_openf1_client
 from f1platform.crosswalk import build_crosswalk
 from f1platform.database import DatabaseNotConfiguredError, make_engine
 from f1platform.dimensions import seasons_in_silver
+from f1platform.fastf1_sync import sync_fastf1_races
 from f1platform.incremental import sync_openf1_races
 from f1platform.landing import land_jolpica_season, land_openf1_session
 from f1platform.logging_config import setup_logging
@@ -53,6 +55,15 @@ def build_parser() -> argparse.ArgumentParser:
     sync_cmd.add_argument("--year", type=int, required=True, help="e.g. 2024")
     sync_cmd.add_argument("--limit", type=int, help="land at most this many races")
     sync_cmd.add_argument("--dry-run", action="store_true", help="only show the list, download nothing")
+
+    fastf1_cmd = subparsers.add_parser(
+        "fastf1-sync", help="Land the missing raw timing files of a season (2021 or 2022)")
+    fastf1_cmd.add_argument("--season", type=int, required=True, choices=[2021, 2022])
+    fastf1_cmd.add_argument("--limit", type=int, help="land at most this many races")
+    fastf1_cmd.add_argument("--dry-run", action="store_true",
+                            help="only show the list, download nothing")
+    fastf1_cmd.add_argument("--telemetry", action="store_true",
+                            help="also land car data and positions (large files)")
 
     subparsers.add_parser("manifest", help="Show what is in bronze")
 
@@ -123,6 +134,25 @@ def run_openf1_sync(args: argparse.Namespace) -> int:
           f"still missing: {still_missing}")
     for race in result["failed"]:
         print(f"   FAILED {race['session_key']} {race['location']} (run the command again to retry)")
+    return 1 if result["failed"] else 0
+
+
+def run_fastf1_sync(args: argparse.Namespace) -> int:
+    """Land the raw timing files that are not in bronze yet."""
+    result = sync_fastf1_races(args.season, limit=args.limit, dry_run=args.dry_run,
+                               telemetry=args.telemetry)
+
+    print(f"\nRaces with missing files in {args.season}: {len(result['missing'])}")
+    if args.dry_run:
+        for race in result["missing"]:
+            print(f"   round {race['round']:>2}  {race['name']:<28} {len(race['todo'])} files")
+        return 0
+
+    still_missing = len(result["missing"]) - len(result["landed"])
+    print(f"Landed: {len(result['landed'])} | failed: {len(result['failed'])} | "
+          f"still missing: {still_missing} | downloaded: {sum(result['bytes']) / 1e6:.1f} MB")
+    for race, reason in result["failed"]:
+        print(f"   FAILED round {race['round']} {race['name']}: {reason}")
     return 1 if result["failed"] else 0
 
 
@@ -293,6 +323,7 @@ COMMANDS = {
     "jolpica": run_jolpica,
     "openf1": run_openf1,
     "openf1-sync": run_openf1_sync,
+    "fastf1-sync": run_fastf1_sync,
     "manifest": run_manifest,
     "silver": run_silver,
     "silver-openf1": run_silver_openf1,
