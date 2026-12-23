@@ -9,7 +9,7 @@ from sqlalchemy.exc import IntegrityError
 
 from f1platform.database import make_engine
 from f1platform.settings import Settings
-from f1platform.silver import write_silver
+from f1platform.silver import read_silver, write_silver
 from f1platform.tables import metadata
 from f1platform.warehouse import check_warehouse, load_warehouse
 
@@ -103,3 +103,24 @@ def test_a_failed_load_changes_nothing(engine, silver):
 
     write_silver(good_pit, "openf1", "pit", SESSION, silver)
     assert problems(engine, silver) == {}          # the old rows are all still there
+
+
+def test_a_season_with_fastf1_timing(engine, silver):
+    """The same tiny race, but in 2021. Its laps are in the fastf1 folder."""
+    for table in ("circuits", "constructors", "drivers"):
+        write_silver(read_silver("jolpica", table, {"season": SEASON}, silver),
+                     "jolpica", table, {"season": 2021}, silver)
+    for source, table in (("jolpica", "races"), ("jolpica", "results"), ("jolpica", "sprint"),
+                          ("crosswalk", "races")):
+        df = read_silver(source, table, {"season": SEASON}, silver).assign(season=2021)
+        if source == "crosswalk":
+            df["session_key"] = 6274
+        write_silver(df, source, table, {"season": 2021}, silver)
+    for table in ("laps", "stints", "pit"):
+        df = read_silver("openf1", table, SESSION, silver).assign(session_key=6274)
+        write_silver(df, "fastf1", table, {"year": 2021, "session_key": 6274}, silver)
+
+    _, loaded = load_warehouse(engine, silver_root=silver)
+    assert loaded[2021] == loaded[SEASON]
+    report = check_warehouse(engine, [2021, SEASON], silver)
+    assert len(report) == 8 and not any(report.values())

@@ -290,12 +290,29 @@ def build_fastf1_race(season: int, round_: int, bronze_root=None, silver_root=No
             for table, df in tables.items()}
 
 
+def landed_rounds(season: int, bronze_root=None) -> list[int]:
+    """Every round of a season with timing data in bronze."""
+    folder = partition_folder("fastf1", "timing_data", {"season": season}, bronze_root)
+    return sorted(int(path.name.split("=")[1]) for path in folder.glob("round=*"))
+
+
+def fastf1_calendar(season: int, bronze_root=None) -> list[dict]:
+    """session_key and planned start of every landed race, in the same shape as OpenF1's calendar."""
+    calendar = []
+    for round_ in landed_rounds(season, bronze_root):
+        info = merge_updates(read_stream("session_info", season, round_, bronze_root))
+        behind = "-" if info["GmtOffset"].startswith("-") else "+"      # "-05:00:00" or "03:00:00"
+        offset = behind + info["GmtOffset"].lstrip("+-")[:5]
+        calendar.append({"session_key": int(info["Key"]), "date_start": info["StartDate"] + offset})
+    if not calendar:
+        raise FileNotFoundError(f"No FastF1 races in bronze for {season}")
+    return calendar
+
+
 def build_fastf1_season(season: int, bronze_root=None, silver_root=None) -> tuple[list, dict]:
     """Build every landed race. Returns ([rounds built], {round: reason it failed})."""
-    folder = partition_folder("fastf1", "timing_data", {"season": season}, bronze_root)
-    rounds = sorted(int(path.name.split("=")[1]) for path in folder.glob("round=*"))
     built, failed = [], {}
-    for round_ in rounds:
+    for round_ in landed_rounds(season, bronze_root):
         try:
             build_fastf1_race(season, round_, bronze_root, silver_root)
             built.append(round_)

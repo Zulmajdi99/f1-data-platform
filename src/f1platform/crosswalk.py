@@ -1,4 +1,4 @@
-"""Crosswalks: small dictionaries that translate OpenF1 ids into Jolpica ids.
+"""Crosswalks: small dictionaries that translate OpenF1 and FastF1 ids into Jolpica ids.
 
 races:   session_key               <-> (season, round)
 drivers: (season, driver_number)    -> driver_id
@@ -14,7 +14,10 @@ from f1platform.checks import (
     raise_if_failed,
 )
 from f1platform.silver import load_latest, read_silver, silver_path, write_silver
+from f1platform.silver_fastf1 import fastf1_calendar
+from f1platform.sources import timing_source
 
+# OpenF1 and FastF1 files have the same shape, so "openf1" in a name below means either of them.
 MAX_MINUTES_APART = 12 * 60   # start times can move (rain!), but never by half a day
 
 
@@ -92,22 +95,31 @@ def check_crosswalk(sessions_expected, race_map, entries, drivers, teams):
 
 # ---------- Silver -> crosswalk ----------
 
+def load_calendar(season, bronze_root=None):
+    """The races of a season with their session_key and planned start."""
+    if timing_source(season) == "fastf1":
+        return fastf1_calendar(season, bronze_root)
+    _, _, calendar = load_latest("openf1", "sessions", {"year": season}, bronze_root)
+    return calendar
+
+
 def load_openf1_drivers(season, session_keys, silver_root=None):
-    """The OpenF1 driver lists of every race that is already in silver."""
+    """The driver lists of every race that is already in silver."""
+    source = timing_source(season)
     frames = []
     for key in session_keys:
         partitions = {"year": season, "session_key": key}
-        if silver_path("openf1", "drivers", partitions, silver_root).exists():
-            frames.append(read_silver("openf1", "drivers", partitions, silver_root))
+        if silver_path(source, "drivers", partitions, silver_root).exists():
+            frames.append(read_silver(source, "drivers", partitions, silver_root))
     if not frames:
-        raise FileNotFoundError(f"No OpenF1 silver drivers for {season}")
+        raise FileNotFoundError(f"No {source} silver drivers for {season}")
     return pd.concat(frames, ignore_index=True)
 
 
 def build_crosswalk(season, bronze_root=None, silver_root=None):
     """Build and save the three maps for one season. Writes nothing if any check fails.
     Returns {table: silver path}."""
-    _, _, calendar = load_latest("openf1", "sessions", {"year": season}, bronze_root)
+    calendar = load_calendar(season, bronze_root)
     races = read_silver("jolpica", "races", {"season": season}, silver_root)
     results = read_silver("jolpica", "results", {"season": season}, silver_root)
     expected = [race["session_key"] for race in calendar if not race.get("is_cancelled")]

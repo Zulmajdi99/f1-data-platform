@@ -8,6 +8,7 @@ from sqlalchemy import Connection, Engine, delete, insert, select
 
 from f1platform.dimensions import key_map, to_records
 from f1platform.silver import read_silver
+from f1platform.sources import timing_source
 from f1platform.tables import (
     dim_driver,
     dim_race,
@@ -36,7 +37,7 @@ def build_results(results: pd.DataFrame, races: pd.DataFrame,
 
 
 def add_keys(df: pd.DataFrame, entries: pd.DataFrame) -> pd.DataFrame:
-    """OpenF1 only knows the car number. The race results tell us who drove that car.
+    """The timing data only knows the car number. The race results tell us who drove that car.
     An unknown car gets empty keys, and PostgreSQL then refuses the load."""
     named = df.merge(entries[["car_number", *KEYS]], how="left",
                      left_on="driver_number", right_on="car_number", validate="many_to_one")
@@ -59,10 +60,11 @@ def add_tyres(laps: pd.DataFrame, stints: pd.DataFrame) -> pd.DataFrame:
 def load_race(connection: Connection, season: int, session_key: int,
               entries: pd.DataFrame, silver_root=None) -> dict[str, int]:
     """Load the laps and pit stops of one race. entries = the results of that race."""
+    source = timing_source(season)
     partitions = {"year": season, "session_key": session_key}
-    laps = read_silver("openf1", "laps", partitions, silver_root)
-    stints = read_silver("openf1", "stints", partitions, silver_root)
-    pits = read_silver("openf1", "pit", partitions, silver_root)
+    laps = read_silver(source, "laps", partitions, silver_root)
+    stints = read_silver(source, "stints", partitions, silver_root)
+    pits = read_silver(source, "pit", partitions, silver_root)
 
     laps = add_keys(add_tyres(laps, stints), entries)
     pits = add_keys(pits, entries)

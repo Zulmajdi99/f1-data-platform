@@ -34,6 +34,7 @@ from f1platform.settings import settings
 from f1platform.silver import SILVER_ROOT, build_jolpica_season
 from f1platform.silver_fastf1 import build_fastf1_season
 from f1platform.silver_openf1 import build_openf1_race, build_openf1_year
+from f1platform.sources import timing_source
 from f1platform.telemetry import build_telemetry, land_telemetry
 from f1platform.warehouse import check_warehouse, load_warehouse
 
@@ -263,14 +264,16 @@ def run_silver_fastf1(args: argparse.Namespace) -> int:
 
 
 def run_crosswalk(args: argparse.Namespace) -> int:
-    """Match OpenF1 and Jolpica races, drivers and teams for one season."""
+    """Match the timing data and Jolpica: races, drivers and teams for one season."""
     try:
         paths = build_crosswalk(args.season)
     except FileNotFoundError as error:
         print(f"\nCannot build the crosswalk: {error}")
         print("It needs these commands first:")
+        timing = {"openf1": (f"openf1-sync --year {args.season}", f"silver-openf1 --year {args.season}"),
+                  "fastf1": (f"fastf1-sync --season {args.season}", f"silver-fastf1 --season {args.season}")}
         for command in (f"jolpica --season {args.season}", f"silver --season {args.season}",
-                        f"openf1-sync --year {args.season}", f"silver-openf1 --year {args.season}"):
+                        *timing[timing_source(args.season)]):
             print(f"   python -m f1platform {command}")
         return 1
     except DataQualityError as error:
