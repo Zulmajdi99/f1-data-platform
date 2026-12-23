@@ -9,6 +9,7 @@ Examples:
     python -m f1platform silver --season 2024
     python -m f1platform silver-openf1 --year 2024
     python -m f1platform silver-openf1 --year 2024 --session-key 9472
+    python -m f1platform silver-fastf1 --season 2021
     python -m f1platform crosswalk --season 2024
     python -m f1platform telemetry --year 2024 --session-key 9550 --drivers 14 63
     python -m f1platform warehouse
@@ -31,6 +32,7 @@ from f1platform.landing import land_jolpica_season, land_openf1_session
 from f1platform.logging_config import setup_logging
 from f1platform.settings import settings
 from f1platform.silver import SILVER_ROOT, build_jolpica_season
+from f1platform.silver_fastf1 import build_fastf1_season
 from f1platform.silver_openf1 import build_openf1_race, build_openf1_year
 from f1platform.telemetry import build_telemetry, land_telemetry
 from f1platform.warehouse import check_warehouse, load_warehouse
@@ -75,6 +77,10 @@ def build_parser() -> argparse.ArgumentParser:
     silver_openf1_cmd.add_argument("--year", type=int, required=True, help="e.g. 2024")
     silver_openf1_cmd.add_argument("--session-key", type=int,
                                    help="e.g. 9472; leave out to build every landed race")
+
+    silver_fastf1_cmd = subparsers.add_parser(
+        "silver-fastf1", help="Build clean silver tables from the FastF1 timing files")
+    silver_fastf1_cmd.add_argument("--season", type=int, required=True, choices=[2021, 2022])
 
     crosswalk_cmd = subparsers.add_parser(
         "crosswalk", help="Build the maps between OpenF1 and Jolpica for one season")
@@ -242,6 +248,20 @@ def run_silver_openf1(args: argparse.Namespace) -> int:
     return 0
 
 
+def run_silver_fastf1(args: argparse.Namespace) -> int:
+    """Bronze -> quality checks -> silver for every landed FastF1 race of a season."""
+    built, failed = build_fastf1_season(args.season)
+    if not built and not failed:
+        print(f"\nNo FastF1 races in bronze for {args.season}.")
+        print(f"Land them first: python -m f1platform fastf1-sync --season {args.season}")
+        return 1
+
+    print(f"\nFastF1 {args.season}: {len(built)} races built | {len(failed)} stopped by the quality gate")
+    for round_, reason in failed.items():
+        print(f"   round {round_}: {reason}")
+    return 1 if failed else 0
+
+
 def run_crosswalk(args: argparse.Namespace) -> int:
     """Match OpenF1 and Jolpica races, drivers and teams for one season."""
     try:
@@ -327,6 +347,7 @@ COMMANDS = {
     "manifest": run_manifest,
     "silver": run_silver,
     "silver-openf1": run_silver_openf1,
+    "silver-fastf1": run_silver_fastf1,
     "crosswalk": run_crosswalk,
     "telemetry": run_telemetry,
     "warehouse": run_warehouse,
