@@ -6,7 +6,7 @@ variable), with F1_ in front of its name. For example: F1_DATA_DIR=D:/f1-data
 from pathlib import Path
 from typing import Literal
 
-from pydantic import field_validator
+from pydantic import SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # src/f1platform/settings.py -> parents[2] is the project folder
@@ -14,13 +14,20 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 
 
 class Settings(BaseSettings):
-    """The defaults work without any .env file."""
+    """The defaults work without any .env file. Only the database needs a password there."""
 
     model_config = SettingsConfigDict(
         env_file=PROJECT_ROOT / ".env", env_prefix="F1_", extra="ignore")
 
     data_dir: Path = PROJECT_ROOT / "data"      # bronze and silver live in here
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
+
+    # PostgreSQL (the gold layer)
+    db_host: str = "localhost"                  # localhost = this computer
+    db_port: int = 5432                         # PostgreSQL's usual "door number"
+    db_name: str = "f1"
+    db_user: str = "f1_user"
+    db_password: SecretStr | None = None        # never written in code, only in .env
 
     @field_validator("data_dir")
     @classmethod

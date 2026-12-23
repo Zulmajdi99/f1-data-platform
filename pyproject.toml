@@ -6,7 +6,7 @@ build-backend = "setuptools.build_meta"
 name = "f1platform"
 version = "0.1.0"
 requires-python = ">=3.11"
-dependencies = ["requests", "pandas", "pyarrow", "duckdb", "pydantic-settings"]
+dependencies = ["requests", "pandas", "pyarrow", "duckdb", "pydantic-settings", "sqlalchemy", "psycopg[binary]"]
 
 [tool.setuptools.packages.find]
 where = ["src"]
