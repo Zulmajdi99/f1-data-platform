@@ -1,13 +1,22 @@
 """Silver -> gold: build the dimension tables and load them into PostgreSQL."""
 from collections.abc import Iterable
+from pathlib import Path
 
 import pandas as pd
-from sqlalchemy import Connection, Engine, Table, insert, select
+from sqlalchemy import Connection, Engine, Table, or_, select
+from sqlalchemy.dialects.postgresql import Insert, insert
 
-from f1platform.silver import read_silver
+from f1platform.silver import SILVER_ROOT, read_silver
 from f1platform.tables import dim_circuit, dim_driver, dim_race, dim_team
 
 # ---------- Silver -> one clean table over all seasons ----------
+
+
+def seasons_in_silver(silver_root=None) -> list[int]:
+    """Every season with a crosswalk, which is the last step of the silver layer."""
+    root = Path(silver_root) if silver_root is not None else SILVER_ROOT
+    return sorted(int(path.name.split("=")[1])
+                  for path in (root / "crosswalk" / "races").glob("season=*"))
 
 
 def newest_version(table: str, key: str, seasons: Iterable[int], silver_root=None) -> pd.DataFrame:
@@ -60,24 +69,48 @@ def key_map(connection: Connection, table: Table, id_column: str, key_column: st
     return {row[0]: row[1] for row in rows}
 
 
-def load_dimensions(engine: Engine, seasons: Iterable[int], silver_root=None) -> dict[str, int]:
-    """Fill the four dimension tables in one transaction: all of them, or none.
-    Returns {table name: number of rows}."""
-    seasons = list(seasons)
-    circuits = build_circuits(seasons, silver_root)
-    drivers = build_drivers(seasons, silver_root)
-    teams = build_teams(seasons, silver_root)
+def upsert_statement(table: Table, key: list[str], columns: list[str]) -> Insert:
+    """INSERT a new row, or UPDATE the row that already has this key.
+    A row that is already up to date is left alone."""
+    new = insert(table)
+    others = [name for name in columns if name not in key]
+    return new.on_conflict_do_update(
+        index_elements=key,
+        set_={name: new.excluded[name] for name in others},     # excluded = the incoming row
+        where=or_(*[table.c[name].is_distinct_from(new.excluded[name]) for name in others]),
+    )
+
+
+def upsert(connection: Connection, table: Table, key: list[str], df: pd.DataFrame) -> int:
+    """Upsert every row of df. Returns how many rows were added or changed."""
+    statement = upsert_statement(table, key, list(df.columns))
+    result = connection.execute(
+        statement, to_records(df), execution_options={"preserve_rowcount": True})
+    return result.rowcount
+
+
+def load_dimensions(engine: Engine, seasons: Iterable[int] | None = None,
+                    silver_root=None) -> dict[str, int]:
+    """Bring the four dimension tables up to date, in one transaction.
+    Safe to repeat: rows keep their number, so the fact tables stay correct.
+
+    Leave seasons out to use everything in silver. With only an old season,
+    the old names would replace the newest ones.
+    Returns {table name: number of rows added or changed}."""
+    seasons = list(seasons) if seasons is not None else seasons_in_silver(silver_root)
     races = build_races(seasons, silver_root)
+    changed = {}
 
     with engine.begin() as connection:
-        connection.execute(insert(dim_circuit), to_records(circuits))
-        connection.execute(insert(dim_driver), to_records(drivers))
-        connection.execute(insert(dim_team), to_records(teams))
+        changed["dim_circuit"] = upsert(
+            connection, dim_circuit, ["circuit_id"], build_circuits(seasons, silver_root))
+        changed["dim_driver"] = upsert(
+            connection, dim_driver, ["driver_id"], build_drivers(seasons, silver_root))
+        changed["dim_team"] = upsert(
+            connection, dim_team, ["constructor_id"], build_teams(seasons, silver_root))
 
         # Circuits go first, because every race needs the number of its circuit
         numbers = key_map(connection, dim_circuit, "circuit_id", "circuit_key")
         races["circuit_key"] = races.pop("circuit_id").map(numbers).astype("Int64")
-        connection.execute(insert(dim_race), to_records(races))
-
-    return {"dim_circuit": len(circuits), "dim_driver": len(drivers),
-            "dim_team": len(teams), "dim_race": len(races)}
+        changed["dim_race"] = upsert(connection, dim_race, ["season", "round"], races)
+    return changed

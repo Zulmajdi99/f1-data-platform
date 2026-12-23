@@ -1,8 +1,16 @@
 """Tests for the dimension tables. They use small silver files and no database."""
 import pandas as pd
 import pytest
+from sqlalchemy.dialects import postgresql
 
-from f1platform.dimensions import build_drivers, build_races, build_teams, to_records
+from f1platform.dimensions import (
+    build_drivers,
+    build_races,
+    build_teams,
+    seasons_in_silver,
+    to_records,
+    upsert_statement,
+)
 from f1platform.silver import write_silver
 from f1platform.tables import dim_circuit, dim_driver, dim_race, dim_team
 
@@ -50,3 +58,16 @@ def test_empty_values_become_none():
 def test_every_table_has_one_number_key(table):
     keys = [column.name for column in table.primary_key]
     assert len(keys) == 1 and keys[0].endswith("_key")
+
+
+def test_seasons_are_found_in_silver(silver):
+    assert seasons_in_silver(silver) == [2024]      # only 2024 has a crosswalk
+
+
+def test_upsert_changes_the_name_but_never_the_keys():
+    statement = upsert_statement(dim_team, ["constructor_id"], ["constructor_id", "team_name"])
+    sql = str(statement.compile(dialect=postgresql.dialect()))
+    update = sql.split("DO UPDATE SET")[1]
+    assert "ON CONFLICT (constructor_id)" in sql
+    assert "team_name = excluded.team_name" in update
+    assert "team_key" not in update and "constructor_id" not in update

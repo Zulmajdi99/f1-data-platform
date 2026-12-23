@@ -4,7 +4,7 @@ Silver uses the names of the APIs (session_key + car number, "norris", "mclaren"
 The fact tables use the numbers of the dimension tables, so most of the work is translating.
 """
 import pandas as pd
-from sqlalchemy import Connection, Engine, insert, select
+from sqlalchemy import Connection, Engine, delete, insert, select
 
 from f1platform.dimensions import key_map, to_records
 from f1platform.silver import read_silver
@@ -71,9 +71,16 @@ def load_race(connection: Connection, season: int, session_key: int,
     return {"fact_lap": len(laps), "fact_pit_stop": len(pits)}
 
 
+def clear_races(connection: Connection, race_keys: list[int]) -> None:
+    """Remove the facts of these races. It is undone if the load fails later on."""
+    for table in (fact_lap, fact_pit_stop, fact_race_result):
+        connection.execute(delete(table).where(table.c.race_key.in_(race_keys)))
+
+
 def load_facts(engine: Engine, season: int, silver_root=None) -> dict[str, int]:
-    """Load one season in one transaction: all of it, or nothing.
-    The dimension tables must be filled first. Returns {table name: number of rows}."""
+    """Replace the facts of one season, in one transaction: all of it, or nothing.
+    Safe to repeat. The dimension tables must be filled first.
+    Returns {table name: number of rows}."""
     results = read_silver("jolpica", "results", {"season": season}, silver_root)
 
     with engine.begin() as connection:
@@ -84,6 +91,7 @@ def load_facts(engine: Engine, season: int, silver_root=None) -> dict[str, int]:
         drivers = key_map(connection, dim_driver, "driver_id", "driver_key")
         teams = key_map(connection, dim_team, "constructor_id", "team_key")
 
+        clear_races(connection, races["race_key"].tolist())
         facts = build_results(results, races, drivers, teams)
         connection.execute(insert(fact_race_result), to_records(facts))
         rows = {"fact_race_result": len(facts), "fact_lap": 0, "fact_pit_stop": 0}
