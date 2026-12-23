@@ -4,8 +4,15 @@ Dimension tables describe things (races, drivers, teams, circuits), one row per 
 Each one has two keys:
     ..._key   a short number that PostgreSQL gives out; other tables point to it
     ..._id    the name the API uses; must be unique, so nothing is stored twice
+
+Fact tables hold what happened, mostly as numbers. Their "grain" says what one row means:
+    fact_race_result   one driver in one race
+    fact_lap           one lap of one driver in one race
+    fact_pit_stop      one pit stop of one driver in one race
 """
 from sqlalchemy import (
+    BigInteger,
+    Boolean,
     Column,
     Date,
     DateTime,
@@ -20,6 +27,8 @@ from sqlalchemy import (
 )
 
 metadata = MetaData()   # the list of all our tables
+
+# ---------- Dimensions ----------
 
 
 def number_key(name: str) -> Column:
@@ -68,4 +77,61 @@ dim_race = Table(
     Column("race_start_utc", DateTime(timezone=True)),             # unknown for very old races
     Column("session_key", Integer, unique=True),                   # OpenF1; empty before 2023
     UniqueConstraint("season", "round"),
+)
+
+# ---------- Facts ----------
+
+
+def points_to(dimension: str, **options) -> Column:
+    """A foreign key, e.g. points_to("driver") -> driver_key, which must exist in dim_driver."""
+    key = f"{dimension}_key"
+    return Column(key, ForeignKey(f"dim_{dimension}.{key}"), nullable=False, **options)
+
+
+fact_race_result = Table(
+    "fact_race_result", metadata,
+    points_to("race", primary_key=True),
+    points_to("driver", primary_key=True),      # race + driver together = one row
+    points_to("team"),
+    Column("car_number", Integer, nullable=False),
+    Column("grid", Integer),                     # 0 = started from the pit lane
+    Column("position", Integer, nullable=False),
+    Column("position_text", Text),               # "1", "R" retired, "D" disqualified, ...
+    Column("points", Double, nullable=False),
+    Column("laps", Integer, nullable=False),
+    Column("status", Text),
+    Column("race_time_ms", BigInteger),          # empty when the driver has no finishing time
+    Column("fastest_lap_number", Integer),
+    Column("fastest_lap_seconds", Double),
+)
+
+fact_lap = Table(
+    "fact_lap", metadata,
+    points_to("race", primary_key=True),
+    points_to("driver", primary_key=True),
+    Column("lap_number", Integer, primary_key=True),
+    points_to("team"),
+    Column("lap_start_utc", DateTime(timezone=True)),
+    Column("lap_seconds", Double),               # empty for unfinished laps
+    Column("sector_1_seconds", Double),
+    Column("sector_2_seconds", Double),
+    Column("sector_3_seconds", Double),
+    Column("speed_i1_kph", Integer),
+    Column("speed_i2_kph", Integer),
+    Column("speed_trap_kph", Integer),
+    Column("is_pit_out_lap", Boolean),
+    Column("stint_number", Integer),
+    Column("compound", Text),                    # SOFT, MEDIUM, HARD, INTERMEDIATE, WET
+    Column("tyre_age_laps", Integer),            # laps already on the tyres when the lap starts
+)
+
+fact_pit_stop = Table(
+    "fact_pit_stop", metadata,
+    points_to("race", primary_key=True),
+    points_to("driver", primary_key=True),
+    Column("lap_number", Integer, primary_key=True),
+    points_to("team"),
+    Column("pit_time_utc", DateTime(timezone=True)),
+    Column("pit_lane_seconds", Double),
+    Column("stationary_seconds", Double),        # empty for older races
 )
