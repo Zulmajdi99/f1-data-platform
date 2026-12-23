@@ -7,6 +7,7 @@ Each one has two keys:
 
 Fact tables hold what happened, mostly as numbers. Their "grain" says what one row means:
     fact_race_result   one driver in one race
+    fact_sprint_result one driver in one sprint
     fact_lap           one lap of one driver in one race
     fact_pit_stop      one pit stop of one driver in one race
 """
@@ -88,22 +89,28 @@ def points_to(dimension: str, **options) -> Column:
     return Column(key, ForeignKey(f"dim_{dimension}.{key}"), nullable=False, **options)
 
 
-fact_race_result = Table(
-    "fact_race_result", metadata,
-    points_to("race", primary_key=True),
-    points_to("driver", primary_key=True),      # race + driver together = one row
-    points_to("team"),
-    Column("car_number", Integer, nullable=False),
-    Column("grid", Integer),                     # 0 = started from the pit lane
-    Column("position", Integer, nullable=False),
-    Column("position_text", Text),               # "1", "R" retired, "D" disqualified, ...
-    Column("points", Double, nullable=False),
-    Column("laps", Integer, nullable=False),
-    Column("status", Text),
-    Column("race_time_ms", BigInteger),          # empty when the driver has no finishing time
-    Column("fastest_lap_number", Integer),
-    Column("fastest_lap_seconds", Double),
-)
+def result_table(name: str) -> Table:
+    """Races and sprints have the same columns, so they share one description."""
+    return Table(
+        name, metadata,
+        points_to("race", primary_key=True),
+        points_to("driver", primary_key=True),      # race + driver together = one row
+        points_to("team"),
+        Column("car_number", Integer, nullable=False),
+        Column("grid", Integer),                     # 0 = started from the pit lane
+        Column("position", Integer, nullable=False),
+        Column("position_text", Text),               # "1", "R" retired, "D" disqualified, ...
+        Column("points", Double, nullable=False),
+        Column("laps", Integer, nullable=False),
+        Column("status", Text),
+        Column("race_time_ms", BigInteger),          # empty when there is no finishing time
+        Column("fastest_lap_number", Integer),
+        Column("fastest_lap_seconds", Double),
+    )
+
+
+fact_race_result = result_table("fact_race_result")
+fact_sprint_result = result_table("fact_sprint_result")   # race_key = the race of that weekend
 
 fact_lap = Table(
     "fact_lap", metadata,

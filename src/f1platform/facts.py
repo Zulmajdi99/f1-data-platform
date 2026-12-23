@@ -15,6 +15,7 @@ from f1platform.tables import (
     fact_lap,
     fact_pit_stop,
     fact_race_result,
+    fact_sprint_result,
 )
 
 RESULT_COLUMNS = ["race_key", "driver_key", "team_key", "car_number", "grid", "position",
@@ -27,7 +28,7 @@ KEYS = ["race_key", "driver_key", "team_key"]
 
 def build_results(results: pd.DataFrame, races: pd.DataFrame,
                   drivers: dict, teams: dict) -> pd.DataFrame:
-    """One row per driver per race. The names become the numbers of the dimension tables."""
+    """One row per driver per race (or sprint). The names become the numbers of the dimension tables."""
     df = results.merge(races[["season", "round", "race_key"]], on=["season", "round"], how="left")
     df["driver_key"] = df["driver_id"].map(drivers).astype("Int64")
     df["team_key"] = df["constructor_id"].map(teams).astype("Int64")
@@ -73,7 +74,7 @@ def load_race(connection: Connection, season: int, session_key: int,
 
 def clear_races(connection: Connection, race_keys: list[int]) -> None:
     """Remove the facts of these races. It is undone if the load fails later on."""
-    for table in (fact_lap, fact_pit_stop, fact_race_result):
+    for table in (fact_lap, fact_pit_stop, fact_race_result, fact_sprint_result):
         connection.execute(delete(table).where(table.c.race_key.in_(race_keys)))
 
 
@@ -82,6 +83,7 @@ def load_facts(engine: Engine, season: int, silver_root=None) -> dict[str, int]:
     Safe to repeat. The dimension tables must be filled first.
     Returns {table name: number of rows}."""
     results = read_silver("jolpica", "results", {"season": season}, silver_root)
+    sprints = read_silver("jolpica", "sprint", {"season": season}, silver_root)
 
     with engine.begin() as connection:
         columns = ["race_key", "season", "round", "session_key"]
@@ -94,7 +96,11 @@ def load_facts(engine: Engine, season: int, silver_root=None) -> dict[str, int]:
         clear_races(connection, races["race_key"].tolist())
         facts = build_results(results, races, drivers, teams)
         connection.execute(insert(fact_race_result), to_records(facts))
-        rows = {"fact_race_result": len(facts), "fact_lap": 0, "fact_pit_stop": 0}
+        if len(sprints):                          # there were no sprints before 2021
+            sprint_facts = build_results(sprints, races, drivers, teams)
+            connection.execute(insert(fact_sprint_result), to_records(sprint_facts))
+        rows = {"fact_race_result": len(facts), "fact_sprint_result": len(sprints),
+                "fact_lap": 0, "fact_pit_stop": 0}
 
         for race in races.dropna(subset=["session_key"]).itertuples():
             entries = facts[facts["race_key"] == race.race_key]

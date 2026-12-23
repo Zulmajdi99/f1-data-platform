@@ -3,7 +3,13 @@ import pandas as pd
 import pytest
 
 from f1platform.facts import add_keys, add_tyres, build_results
-from f1platform.tables import fact_lap, fact_pit_stop, fact_race_result, metadata
+from f1platform.tables import (
+    fact_lap,
+    fact_pit_stop,
+    fact_race_result,
+    fact_sprint_result,
+    metadata,
+)
 
 
 @pytest.fixture
@@ -55,7 +61,7 @@ def test_results_use_the_dimension_numbers():
     assert (row["race_key"], row["driver_key"], row["team_key"]) == (39, 34, 9)
 
 
-@pytest.mark.parametrize("table", [fact_race_result, fact_lap, fact_pit_stop])
+@pytest.mark.parametrize("table", [fact_race_result, fact_sprint_result, fact_lap, fact_pit_stop])
 def test_every_fact_points_to_race_driver_and_team(table):
     targets = {key.column.table.name for key in table.foreign_keys}
     assert targets == {"dim_race", "dim_driver", "dim_team"}
