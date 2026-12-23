@@ -125,7 +125,7 @@ fact_lap = Table(
     Column("sector_3_seconds", Double),
     Column("speed_i1_kph", Integer),
     Column("speed_i2_kph", Integer),
-    Column("speed_trap_kph", Integer),
+    Column("speed_trap_kph", Integer, index=True),
     Column("is_pit_out_lap", Boolean),
     Column("stint_number", Integer),
     Column("compound", Text),                    # SOFT, MEDIUM, HARD, INTERMEDIATE, WET
