@@ -1,17 +1,27 @@
-"""The F1 pipeline: download, clean, link and load one season."""
+"""The F1 pipeline: download, clean, link and load one season, every Tuesday in the F1 season."""
+
+from datetime import timedelta
 
 import pendulum
 from airflow.providers.standard.operators.bash import BashOperator
 from airflow.sdk import DAG, Param
 
 F1 = "/opt/f1/.venv/bin/python -m f1platform "  # our own Python, inside the container
-SEASON = "{{ params.season }}"                  # Airflow fills this in when the run starts
+SEASON = "{{ params.season or dag_run.run_after.year }}"  # empty box = the year of the run
 
 with DAG(
     dag_id="f1_weekly",
-    schedule=None,      # the alarm clock comes in step 5f
-    max_active_runs=1,  # never two runs at once: they would write the same files
-    params={"season": Param(pendulum.now("UTC").year, type="integer", minimum=2023)},
+    schedule="0 8 * 3-12 2",  # 08:00 every Tuesday, March to December
+    start_date=pendulum.datetime(2026, 1, 1, tz="Asia/Kuala_Lumpur"),
+    catchup=False,            # after a break, do not run every missed week
+    max_active_runs=1,        # never two runs at once: they would write the same files
+    default_args={
+        "retries": 2,                             # try again twice before giving up
+        "retry_delay": timedelta(minutes=5),      # wait between two tries
+        "execution_timeout": timedelta(hours=1),  # stop a task that hangs
+    },
+    params={"season": Param(None, type=["null", "integer"], minimum=2023,
+                            description="Leave empty for the current season")},
     tags=["f1"],
 ):
     jolpica = BashOperator(task_id="jolpica", bash_command=F1 + "jolpica --season " + SEASON)
