@@ -27,12 +27,13 @@ services:
       AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg://airflow:airflow@airflow-db/airflow
       AIRFLOW__CORE__EXECUTOR: LocalExecutor
       AIRFLOW__CORE__PARALLELISM: 4                          # at most 4 tasks at the same time
-      AIRFLOW__CORE__LOAD_EXAMPLES: "true"                   # practice DAGs, switched off in step 5c
+      AIRFLOW__CORE__LOAD_EXAMPLES: "false"                  # hide the DAGs that come with Airflow
       AIRFLOW__CORE__SIMPLE_AUTH_MANAGER_ALL_ADMINS: "true"  # no login, this laptop only
       AIRFLOW__API__WORKERS: 1                               # one web worker is enough, saves RAM
     ports:
       - "127.0.0.1:8080:8080"           # 127.0.0.1 = only this laptop can open the page
     volumes:
+      - ./dags:/opt/airflow/dags        # your DAG files, shared with the container
       - airflow-logs:/opt/airflow/logs
 
 volumes:
