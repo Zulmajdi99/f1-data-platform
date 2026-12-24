@@ -43,3 +43,15 @@ jobs:
           alembic check
       - name: Run the tests
         run: python -m pytest
+
+  airflow:                            # the DAGs, tested inside the real Airflow image
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build the image
+        run: docker build -t f1-airflow:3.4.1 .
+      - name: Test the DAGs
+        run: >-
+          docker run --rm -v "$PWD:/repo:ro" f1-airflow:3.4.1 bash -c
+          "pip install --quiet pytest && python -m pytest --noconftest
+          -p no:cacheprovider /repo/tests/test_dags.py"

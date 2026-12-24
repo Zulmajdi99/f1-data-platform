@@ -4,7 +4,8 @@
 
 An end-to-end Formula 1 data platform, built step by step. It downloads race data from three
 public sources, keeps every raw response, checks the quality, and turns it into clean tables that
-can be queried with SQL. The clean tables are loaded into a PostgreSQL star schema.
+can be queried with SQL. The clean tables are loaded into a PostgreSQL star schema. Airflow runs
+the whole pipeline every week during the F1 season.
 
 ## How it works
 
@@ -112,6 +113,34 @@ alembic upgrade head
 python -m f1platform warehouse
 ```
 
+### Run it every week with Airflow
+
+Needs [Docker Desktop](https://docs.docker.com/desktop/), the warehouse above and the `.env` file.
+
+```
+docker compose up -d --build
+```
+
+Open http://localhost:8080, choose `f1_weekly` and turn on its switch. Stop with
+`docker compose down`. The run history is kept.
+
+```
+jolpica ──────► silver ──────────┐
+                                 ├──► crosswalk ──► warehouse
+openf1_sync ──► silver_openf1 ───┘
+```
+
+| Rule | Setting |
+|---|---|
+| When | Every Tuesday at 08:00 (Kuala Lumpur), March to December |
+| Which season | The current one, or the one typed in the Trigger window |
+| A task fails | Two more tries, 5 minutes apart. The tasks after it do not run, so the warehouse keeps its old data |
+| The computer was off | Airflow catches up when it starts. One run downloads every missing race |
+
+Airflow and `f1platform` share one image but have separate virtual environments, because they need
+different versions of the same packages. This setup is for one computer: the page has no login and
+can only be opened from that computer.
+
 ## Settings
 
 The defaults work without any setup. To change one, copy `.env.example` to `.env` and edit it.
@@ -132,7 +161,8 @@ ruff check .
 ```
 
 The tests never use the internet. GitHub Actions runs them on every push. There it also starts a
-PostgreSQL server for the warehouse tests, which are skipped on a laptop.
+PostgreSQL server for the warehouse tests, and it builds the Airflow image to test the DAGs. Both
+are skipped on a laptop.
 
 ## Lessons from the real data
 
@@ -150,6 +180,7 @@ PostgreSQL server for the warehouse tests, which are skipped on a laptop.
 - [x] Phase 3: Data lake with DuckDB, incremental loads, crosswalks and telemetry
 - [x] Phase 4: PostgreSQL star schema with migrations, safe reloads and checks against silver
 - [x] Extra seasons: 2021 and 2022 with FastF1
-- [ ] Later: Airflow, machine learning, API, dashboard
+- [x] Phase 5: weekly runs with Airflow in Docker, with retries and tested DAGs
+- [ ] Later: monitoring, machine learning, API, dashboard
 
 This is an unofficial, personal learning project. It is not connected to Formula 1.
