@@ -18,7 +18,8 @@ services:
 
   # Airflow itself: web page, scheduler and the rest, all in one container.
   airflow:
-    image: apache/airflow:3.4.1-python3.11
+    build: .                            # uses the Dockerfile in this folder
+    image: f1-airflow:3.4.1
     command: standalone
     depends_on:
       airflow-db:
@@ -30,10 +31,15 @@ services:
       AIRFLOW__CORE__LOAD_EXAMPLES: "false"                  # hide the DAGs that come with Airflow
       AIRFLOW__CORE__SIMPLE_AUTH_MANAGER_ALL_ADMINS: "true"  # no login, this laptop only
       AIRFLOW__API__WORKERS: 1                               # one web worker is enough, saves RAM
+      F1_DB_HOST: host.docker.internal                       # PostgreSQL on Windows, seen from the container
+      F1_DATA_DIR: /opt/f1/data
     ports:
       - "127.0.0.1:8080:8080"           # 127.0.0.1 = only this laptop can open the page
     volumes:
       - ./dags:/opt/airflow/dags        # your DAG files, shared with the container
+      - ./src:/opt/f1/src:ro            # your code (ro = the container can only read it)
+      - ./data:/opt/f1/data             # bronze and silver
+      - ./.env:/opt/f1/.env:ro          # the database password
       - airflow-logs:/opt/airflow/logs
 
 volumes:
