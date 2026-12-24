@@ -1,0 +1,40 @@
+# Airflow for local use on this laptop. Start: docker compose up -d   Stop: docker compose down
+name: f1-airflow
+
+services:
+  # Airflow's own notebook: which runs happened, and how they ended. Not the F1 warehouse.
+  airflow-db:
+    image: postgres:18
+    environment:
+      POSTGRES_USER: airflow
+      POSTGRES_PASSWORD: airflow        # only reachable from the containers in this file
+      POSTGRES_DB: airflow
+    volumes:
+      - airflow-db:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "airflow"]
+      interval: 5s
+      retries: 10
+
+  # Airflow itself: web page, scheduler and the rest, all in one container.
+  airflow:
+    image: apache/airflow:3.4.1-python3.11
+    command: standalone
+    depends_on:
+      airflow-db:
+        condition: service_healthy
+    environment:
+      AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg://airflow:airflow@airflow-db/airflow
+      AIRFLOW__CORE__EXECUTOR: LocalExecutor
+      AIRFLOW__CORE__PARALLELISM: 4                          # at most 4 tasks at the same time
+      AIRFLOW__CORE__LOAD_EXAMPLES: "true"                   # practice DAGs, switched off in step 5c
+      AIRFLOW__CORE__SIMPLE_AUTH_MANAGER_ALL_ADMINS: "true"  # no login, this laptop only
+      AIRFLOW__API__WORKERS: 1                               # one web worker is enough, saves RAM
+    ports:
+      - "127.0.0.1:8080:8080"           # 127.0.0.1 = only this laptop can open the page
+    volumes:
+      - airflow-logs:/opt/airflow/logs
+
+volumes:
+  airflow-db:
+  airflow-logs:
