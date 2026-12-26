@@ -16,6 +16,7 @@ Examples:
     python -m f1platform warehouse
     python -m f1platform warehouse --season 2024
     python -m f1platform alert --test
+    python -m f1platform report
 """
 import argparse
 
@@ -36,6 +37,7 @@ from f1platform.incremental import season_has_started, sync_openf1_races
 from f1platform.landing import land_jolpica_season, land_openf1_session
 from f1platform.logbook import SKIPPED, report_problem, run_logged
 from f1platform.logging_config import setup_logging
+from f1platform.report import REPORT_PATH, EmptyWarehouseError, make_report
 from f1platform.settings import settings
 from f1platform.silver import SILVER_ROOT, build_jolpica_season
 from f1platform.silver_fastf1 import build_fastf1_season
@@ -113,6 +115,8 @@ def build_parser() -> argparse.ArgumentParser:
     what.add_argument("--test", action="store_true", help="send a test email")
     what.add_argument("--task", help="the Airflow task that failed, e.g. silver_openf1")
     alert_cmd.add_argument("--run-id", default="", help="the name of the Airflow run")
+
+    subparsers.add_parser("report", help="Make the health report, a web page")
 
     return parser
 
@@ -401,6 +405,26 @@ def run_alert(args: argparse.Namespace) -> int:
     return 0
 
 
+def run_report(args: argparse.Namespace) -> int:
+    """Make the health report. It only reads, so a red card in it is not a failure here."""
+    try:
+        verdict = make_report(make_engine())
+    except DatabaseNotConfiguredError as error:
+        print(f"Cannot connect: {error}")
+        return 1
+    except OperationalError:
+        print("Cannot connect to PostgreSQL. Is it running?")
+        return 1
+    except ProgrammingError:
+        print("The tables are not up to date. Run: alembic upgrade head")
+        return 1
+    except EmptyWarehouseError as error:
+        print(f"{error}. Load it first: python -m f1platform warehouse")
+        return 1
+    print(f"\n{verdict}\nOpen this page in your browser: {REPORT_PATH}")
+    return 0
+
+
 # command name -> the function that runs it
 COMMANDS = {
     "jolpica": run_jolpica,
@@ -416,6 +440,7 @@ COMMANDS = {
     "telemetry": run_telemetry,
     "warehouse": run_warehouse,
     "alert": run_alert,
+    "report": run_report,
 }
 
 
@@ -435,6 +460,6 @@ def main(argv: list[str] | None = None) -> int:
             return SKIPPED
         return COMMANDS[args.command](args)
 
-    if args.command in ("manifest", "alert") or getattr(args, "dry_run", False):
+    if args.command in ("manifest", "alert", "report") or getattr(args, "dry_run", False):
         return work()                    # nothing changes in the data, so there is nothing to log
     return run_logged(args.command, season, work)
