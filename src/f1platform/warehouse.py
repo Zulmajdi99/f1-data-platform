@@ -6,8 +6,8 @@ from sqlalchemy import Connection, Engine, func, select
 
 from f1platform.dimensions import load_dimensions, seasons_in_silver
 from f1platform.facts import load_facts
+from f1platform.gaps import read_timing
 from f1platform.silver import read_silver
-from f1platform.sources import timing_source
 from f1platform.tables import (
     dim_race,
     fact_lap,
@@ -28,11 +28,10 @@ COMPARE = {
 def silver_totals(season: int, silver_root=None) -> dict[str, tuple[int, float]]:
     """Number of rows and the sum of one column per fact table, counted in silver."""
     races = read_silver("crosswalk", "races", {"season": season}, silver_root)
-    sessions = [{"year": season, "session_key": int(key)} for key in races["session_key"]]
 
     def all_races(table: str) -> pd.DataFrame:
-        return pd.concat([read_silver(timing_source(season), table, session, silver_root)
-                          for session in sessions], ignore_index=True)
+        return pd.concat([read_timing(table, season, int(key), silver_root)
+                          for key in races["session_key"]], ignore_index=True)
 
     tables = {
         fact_race_result: read_silver("jolpica", "results", {"season": season}, silver_root),

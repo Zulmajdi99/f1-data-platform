@@ -11,6 +11,7 @@ Examples:
     python -m f1platform silver-openf1 --year 2024 --session-key 9472
     python -m f1platform silver-fastf1 --season 2021
     python -m f1platform crosswalk --season 2024
+    python -m f1platform fill-gaps
     python -m f1platform telemetry --year 2024 --session-key 9550 --drivers 14 63
     python -m f1platform warehouse
     python -m f1platform warehouse --season 2024
@@ -28,6 +29,7 @@ from f1platform.crosswalk import build_crosswalk
 from f1platform.database import DatabaseNotConfiguredError, make_engine
 from f1platform.dimensions import seasons_in_silver
 from f1platform.fastf1_sync import sync_fastf1_races
+from f1platform.gaps import KNOWN_GAPS, fill_gap
 from f1platform.incremental import sync_openf1_races
 from f1platform.landing import land_jolpica_season, land_openf1_session
 from f1platform.logbook import report_problem, run_logged
@@ -89,6 +91,9 @@ def build_parser() -> argparse.ArgumentParser:
     crosswalk_cmd = subparsers.add_parser(
         "crosswalk", help="Build the maps between OpenF1 and Jolpica for one season")
     crosswalk_cmd.add_argument("--season", type=int, required=True, help="e.g. 2024")
+
+    subparsers.add_parser(
+        "fill-gaps", help="Borrow laps and pit stops from Jolpica where OpenF1 has none")
 
     telemetry_cmd = subparsers.add_parser(
         "telemetry", help="Land and build telemetry for chosen drivers in one OpenF1 race")
@@ -289,6 +294,22 @@ def run_crosswalk(args: argparse.Namespace) -> int:
     return 0
 
 
+def run_fill_gaps(args: argparse.Namespace) -> int:
+    """Fill every gap we know of. One bad gap does not stop the rest."""
+    client = make_jolpica_client()
+    failed = 0
+    print()
+    for table, season, round_ in KNOWN_GAPS:
+        try:
+            rows = fill_gap(client, table, season, round_)
+            print(f"   {season} round {round_}: {rows:>4} rows borrowed for {table}")
+        except (requests.RequestException, FileNotFoundError, DataQualityError) as error:
+            report_problem(f"   FAILED {season} round {round_} ({table}): {error}")
+            failed += 1
+    print("Now load them into PostgreSQL: python -m f1platform warehouse")
+    return 1 if failed else 0
+
+
 def run_telemetry(args: argparse.Namespace) -> int:
     """API -> bronze -> checks -> silver for each chosen driver. One bad driver does not stop the rest."""
     client = make_openf1_client()
@@ -363,6 +384,7 @@ COMMANDS = {
     "silver-openf1": run_silver_openf1,
     "silver-fastf1": run_silver_fastf1,
     "crosswalk": run_crosswalk,
+    "fill-gaps": run_fill_gaps,
     "telemetry": run_telemetry,
     "warehouse": run_warehouse,
 }

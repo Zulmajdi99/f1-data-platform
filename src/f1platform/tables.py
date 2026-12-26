@@ -131,6 +131,7 @@ fact_lap = Table(
     Column("stint_number", Integer),
     Column("compound", Text),                    # SOFT, MEDIUM, HARD, INTERMEDIATE, WET
     Column("tyre_age_laps", Integer),            # laps already on the tyres when the lap starts
+    Column("data_source", Text),                 # openf1, fastf1, or jolpica (a filled gap)
 )
 
 fact_pit_stop = Table(
@@ -142,6 +143,7 @@ fact_pit_stop = Table(
     Column("pit_time_utc", DateTime(timezone=True)),
     Column("pit_lane_seconds", Double),
     Column("stationary_seconds", Double),        # empty for older races
+    Column("data_source", Text),                 # openf1, fastf1, or jolpica (a filled gap)
 )
 
 

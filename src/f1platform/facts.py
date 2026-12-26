@@ -7,6 +7,7 @@ import pandas as pd
 from sqlalchemy import Connection, Engine, delete, insert, select
 
 from f1platform.dimensions import key_map, to_records
+from f1platform.gaps import read_timing
 from f1platform.silver import read_silver
 from f1platform.sources import timing_source
 from f1platform.tables import (
@@ -62,9 +63,9 @@ def load_race(connection: Connection, season: int, session_key: int,
     """Load the laps and pit stops of one race. entries = the results of that race."""
     source = timing_source(season)
     partitions = {"year": season, "session_key": session_key}
-    laps = read_silver(source, "laps", partitions, silver_root)
+    laps = read_timing("laps", season, session_key, silver_root)
     stints = read_silver(source, "stints", partitions, silver_root)
-    pits = read_silver(source, "pit", partitions, silver_root)
+    pits = read_timing("pit", season, session_key, silver_root)
 
     laps = add_keys(add_tyres(laps, stints), entries)
     pits = add_keys(pits, entries)
