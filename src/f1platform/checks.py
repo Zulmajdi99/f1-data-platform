@@ -201,8 +201,23 @@ def print_report(report):
             print("        -", problem)
 
 
-def raise_if_failed(report):
-    """Stop the pipeline if any rule failed."""
+# The tray: every result of this run. The logbook collects them when the run ends.
+REMEMBERED: list[dict] = []
+
+
+def remember_report(report, source, season=None, session_key=None):
+    """Put every result in the tray, as rows for the log_check table."""
+    for rule, problems in report.items():
+        REMEMBERED.append({
+            "source": source, "season": season, "session_key": session_key, "rule": rule,
+            "result": "fail" if problems else "pass",
+            "problems": "; ".join(problems) or None,
+        })
+
+
+def raise_if_failed(report, source="unknown", season=None, session_key=None):
+    """Remember every result, then stop the pipeline if any rule failed."""
+    remember_report(report, source, season, session_key)
     failed = {rule: problems for rule, problems in report.items() if problems}
     if failed:
         raise DataQualityError(f"{len(failed)} check(s) failed: {list(failed)}")

@@ -220,7 +220,7 @@ def build_openf1_race(year, session_key, bronze_root=None, silver_root=None):
         _, _, data = load_latest("openf1", table, partitions, bronze_root)
         tables[table] = build(data)
 
-    raise_if_failed(check_openf1_session(tables))
+    raise_if_failed(check_openf1_session(tables), "openf1", year, session_key)
 
     return {table: write_silver(df, "openf1", table, partitions, silver_root)
             for table, df in tables.items()}

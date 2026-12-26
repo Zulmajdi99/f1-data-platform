@@ -118,5 +118,5 @@ def build_telemetry(year, session_key, driver_number, bronze_root=None, silver_r
     _, _, records = load_latest("openf1", "car_data", partitions, bronze_root)
 
     telemetry = telemetry_to_frame(records, laps)
-    raise_if_failed(check_telemetry(telemetry, laps))
+    raise_if_failed(check_telemetry(telemetry, laps), "telemetry", year, session_key)
     return write_silver(telemetry, "openf1", "car_data", partitions, silver_root)

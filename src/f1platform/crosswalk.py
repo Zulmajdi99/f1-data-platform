@@ -129,7 +129,7 @@ def build_crosswalk(season, bronze_root=None, silver_root=None):
     entries = match_entries(openf1_drivers, race_map, results)
     drivers, teams = driver_map(entries), team_map(entries)
 
-    raise_if_failed(check_crosswalk(expected, race_map, entries, drivers, teams))
+    raise_if_failed(check_crosswalk(expected, race_map, entries, drivers, teams), "crosswalk", season)
 
     return {table: write_silver(df, "crosswalk", table, {"season": season}, silver_root)
             for table, df in {"races": race_map, "drivers": drivers, "teams": teams}.items()}

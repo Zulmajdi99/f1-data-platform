@@ -285,7 +285,7 @@ def check_fastf1_race(tables: dict[str, pd.DataFrame]) -> dict[str, list[str]]:
 def build_fastf1_race(season: int, round_: int, bronze_root=None, silver_root=None) -> dict:
     """Bronze -> checks -> silver for one race. Writes nothing at all if any check fails."""
     key, tables = build_tables(season, round_, bronze_root)
-    raise_if_failed(check_fastf1_race(tables))
+    raise_if_failed(check_fastf1_race(tables), "fastf1", season, key)
     return {table: write_silver(df, "fastf1", table, {"year": season, "session_key": key}, silver_root)
             for table, df in tables.items()}
 

@@ -21,7 +21,7 @@ import requests
 from sqlalchemy.exc import OperationalError, ProgrammingError
 
 from f1platform.bronze import BRONZE_ROOT, read_manifest
-from f1platform.checks import DataQualityError, print_report
+from f1platform.checks import DataQualityError, print_report, remember_report
 from f1platform.clients import make_jolpica_client, make_openf1_client
 from f1platform.crosswalk import build_crosswalk
 from f1platform.database import DatabaseNotConfiguredError, make_engine
@@ -29,6 +29,7 @@ from f1platform.dimensions import seasons_in_silver
 from f1platform.fastf1_sync import sync_fastf1_races
 from f1platform.incremental import sync_openf1_races
 from f1platform.landing import land_jolpica_season, land_openf1_session
+from f1platform.logbook import report_problem, run_logged
 from f1platform.logging_config import setup_logging
 from f1platform.settings import settings
 from f1platform.silver import SILVER_ROOT, build_jolpica_season
@@ -140,7 +141,7 @@ def run_openf1_sync(args: argparse.Namespace) -> int:
     print(f"Landed: {len(result['landed'])} | failed: {len(result['failed'])} | "
           f"still missing: {still_missing}")
     for race in result["failed"]:
-        print(f"   FAILED {race['session_key']} {race['location']} (run the command again to retry)")
+        report_problem(f"   FAILED {race['session_key']} {race['location']} (run the command again to retry)")
     return 1 if result["failed"] else 0
 
 
@@ -159,7 +160,7 @@ def run_fastf1_sync(args: argparse.Namespace) -> int:
     print(f"Landed: {len(result['landed'])} | failed: {len(result['failed'])} | "
           f"still missing: {still_missing} | downloaded: {sum(result['bytes']) / 1e6:.1f} MB")
     for race, reason in result["failed"]:
-        print(f"   FAILED round {race['round']} {race['name']}: {reason}")
+        report_problem(f"   FAILED round {race['round']} {race['name']}: {reason}")
     return 1 if result["failed"] else 0
 
 
@@ -201,11 +202,11 @@ def run_silver(args: argparse.Namespace) -> int:
     try:
         paths = build_jolpica_season(args.season)
     except FileNotFoundError as error:
-        print(f"\nCannot build silver: {error}")
+        report_problem(f"\nCannot build silver: {error}")
         print(f"Land the season first: python -m f1platform jolpica --season {args.season}")
         return 1
     except DataQualityError as error:
-        print(f"\nQuality gate FAILED, nothing was written: {error}")
+        report_problem(f"\nQuality gate FAILED, nothing was written: {error}")
         return 1
 
     print(f"\nDone: {len(paths)} silver tables written for Jolpica season {args.season}")
@@ -218,13 +219,13 @@ def run_silver_openf1_year(year: int) -> int:
     """Build every landed race and report which ones the quality gate stopped."""
     built, failed = build_openf1_year(year)
     if not built and not failed:
-        print(f"\nNo OpenF1 races in bronze for {year}.")
+        report_problem(f"\nNo OpenF1 races in bronze for {year}.")
         print(f"Land them first: python -m f1platform openf1-sync --year {year}")
         return 1
 
     print(f"\nOpenF1 {year}: {len(built)} races built | {len(failed)} stopped by the quality gate")
     for session_key, reason in failed.items():
-        print(f"   {session_key}: {reason}")
+        report_problem(f"   {session_key}: {reason}")
     return 1 if failed else 0
 
 
@@ -235,12 +236,12 @@ def run_silver_openf1(args: argparse.Namespace) -> int:
     try:
         paths = build_openf1_race(args.year, args.session_key)
     except FileNotFoundError as error:
-        print(f"\nCannot build silver: {error}")
+        report_problem(f"\nCannot build silver: {error}")
         print(f"Land the session first: python -m f1platform openf1 "
               f"--year {args.year} --session-key {args.session_key}")
         return 1
     except DataQualityError as error:
-        print(f"\nQuality gate FAILED, nothing was written: {error}")
+        report_problem(f"\nQuality gate FAILED, nothing was written: {error}")
         return 1
 
     print(f"\nDone: {len(paths)} silver tables written for OpenF1 session {args.session_key}")
@@ -253,13 +254,13 @@ def run_silver_fastf1(args: argparse.Namespace) -> int:
     """Bronze -> quality checks -> silver for every landed FastF1 race of a season."""
     built, failed = build_fastf1_season(args.season)
     if not built and not failed:
-        print(f"\nNo FastF1 races in bronze for {args.season}.")
+        report_problem(f"\nNo FastF1 races in bronze for {args.season}.")
         print(f"Land them first: python -m f1platform fastf1-sync --season {args.season}")
         return 1
 
     print(f"\nFastF1 {args.season}: {len(built)} races built | {len(failed)} stopped by the quality gate")
     for round_, reason in failed.items():
-        print(f"   round {round_}: {reason}")
+        report_problem(f"   round {round_}: {reason}")
     return 1 if failed else 0
 
 
@@ -268,7 +269,7 @@ def run_crosswalk(args: argparse.Namespace) -> int:
     try:
         paths = build_crosswalk(args.season)
     except FileNotFoundError as error:
-        print(f"\nCannot build the crosswalk: {error}")
+        report_problem(f"\nCannot build the crosswalk: {error}")
         print("It needs these commands first:")
         timing = {"openf1": (f"openf1-sync --year {args.season}", f"silver-openf1 --year {args.season}"),
                   "fastf1": (f"fastf1-sync --season {args.season}", f"silver-fastf1 --season {args.season}")}
@@ -277,7 +278,7 @@ def run_crosswalk(args: argparse.Namespace) -> int:
             print(f"   python -m f1platform {command}")
         return 1
     except DataQualityError as error:
-        print(f"\nQuality gate FAILED, nothing was written: {error}")
+        report_problem(f"\nQuality gate FAILED, nothing was written: {error}")
         return 1
 
     print(f"\nDone: {len(paths)} crosswalk tables written for {args.season}")
@@ -301,7 +302,7 @@ def run_telemetry(args: argparse.Namespace) -> int:
     for path in built:
         print("  ", path.relative_to(SILVER_ROOT).as_posix())
     for number, error in failed.items():
-        print(f"   FAILED car {number}: {error}")
+        report_problem(f"   FAILED car {number}: {error}")
     return 1 if failed else 0
 
 
@@ -309,24 +310,24 @@ def run_warehouse(args: argparse.Namespace) -> int:
     """Silver -> PostgreSQL, then compare the two."""
     seasons = [args.season] if args.season else seasons_in_silver()
     if not seasons:
-        print("\nSilver is empty. Build it first (see the README).")
+        report_problem("\nSilver is empty. Build it first (see the README).")
         return 1
     try:
         engine = make_engine()
         changed, loaded = load_warehouse(engine, seasons)
         report = check_warehouse(engine, seasons)
     except DatabaseNotConfiguredError as error:
-        print(f"\nCannot connect: {error}")
+        report_problem(f"\nCannot connect: {error}")
         return 1
     except OperationalError as error:
-        print(f"\nCannot connect to PostgreSQL. Is it running, and are the port and password "
+        report_problem(f"\nCannot connect to PostgreSQL. Is it running, and are the port and password "
               f"in .env right?\n{error.orig}")
         return 1
     except ProgrammingError as error:
-        print(f"\nThe tables are not up to date. Run: alembic upgrade head\n{error.orig}")
+        report_problem(f"\nThe tables are not up to date. Run: alembic upgrade head\n{error.orig}")
         return 1
     except FileNotFoundError as error:
-        print(f"\nSomething is missing in silver, so this season was not loaded: {error}")
+        report_problem(f"\nSomething is missing in silver, so this season was not loaded: {error}")
         return 1
 
     print("\nDimensions, rows added or changed:")
@@ -338,6 +339,7 @@ def run_warehouse(args: argparse.Namespace) -> int:
             print(f"   {table:<20} {count:>7}")
     print("\nWarehouse compared with silver:")
     print_report(report)
+    remember_report(report, "warehouse", args.season)
     return 1 if any(report.values()) else 0
 
 
@@ -361,4 +363,11 @@ def main(argv: list[str] | None = None) -> int:
     """Read the command line, run the chosen command, return an exit code (0 = OK)."""
     args = build_parser().parse_args(argv)
     setup_logging(settings.log_level)
-    return COMMANDS[args.command](args)
+
+    def work() -> int:
+        return COMMANDS[args.command](args)
+
+    if args.command == "manifest" or getattr(args, "dry_run", False):
+        return work()                    # only looking, so there is nothing to log
+    season = getattr(args, "season", None) or getattr(args, "year", None)
+    return run_logged(args.command, season, work)

@@ -2,6 +2,8 @@
 import pytest
 import requests
 
+from f1platform import logbook
+from f1platform.database import DatabaseNotConfiguredError
 from fakes import FakeClock
 
 
@@ -16,3 +18,11 @@ def no_internet(monkeypatch):
 @pytest.fixture
 def fake_clock():
     return FakeClock()
+
+
+@pytest.fixture(autouse=True)
+def no_logbook(monkeypatch):
+    """Tests must never write in the real logbook. This acts as if there is no database password."""
+    def refuse():
+        raise DatabaseNotConfiguredError("switched off in the tests")
+    monkeypatch.setattr(logbook, "make_engine", refuse)

@@ -282,7 +282,7 @@ def build_jolpica_season(season, bronze_root=None, silver_root=None):
         tables[table] = build(data)
 
     # 2. Quality gate: stop here if anything looks wrong
-    raise_if_failed(check_jolpica_season(tables))
+    raise_if_failed(check_jolpica_season(tables), "jolpica", season)
 
     # 3. Only now write silver
     return {table: write_silver(df, "jolpica", table, partitions, silver_root)
