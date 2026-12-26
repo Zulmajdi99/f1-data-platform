@@ -28,6 +28,10 @@ class Settings(BaseSettings):
     db_name: str = "f1"
     db_user: str = "f1_user"
     db_password: SecretStr | None = None        # never written in code, only in .env
+    
+    # Email (a message when the pipeline fails)
+    email_address: str = ""                     # your Gmail address: from you, to you
+    email_app_password: SecretStr | None = None  # made in your Google account, only in .env
 
     @field_validator("data_dir")
     @classmethod

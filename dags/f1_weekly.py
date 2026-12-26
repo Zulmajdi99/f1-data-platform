@@ -1,5 +1,6 @@
 """The F1 pipeline: download, clean, link and load one season, every Tuesday in the F1 season."""
 
+import subprocess
 from datetime import timedelta
 
 import pendulum
@@ -8,6 +9,13 @@ from airflow.sdk import DAG, Param
 
 F1 = "/opt/f1/.venv/bin/python -m f1platform "  # our own Python, inside the container
 SEASON = "{{ params.season or dag_run.run_after.year }}"  # empty box = the year of the run
+
+
+def send_alert(context):
+    """Airflow calls this when a task has failed for good, after its last try."""
+    task = context["ti"]
+    subprocess.run([*F1.split(), "alert", "--task", task.task_id, "--run-id", task.run_id])
+
 
 with DAG(
     dag_id="f1_weekly",
@@ -19,6 +27,7 @@ with DAG(
         "retries": 2,                             # try again twice before giving up
         "retry_delay": timedelta(minutes=5),      # wait between two tries
         "execution_timeout": timedelta(hours=1),  # stop a task that hangs
+        "on_failure_callback": send_alert,        # then send me an email
     },
     params={"season": Param(None, type=["null", "integer"], minimum=2023,
                             description="Leave empty for the current season")},

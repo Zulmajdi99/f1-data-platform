@@ -1,4 +1,6 @@
 """Shared test helpers. pytest loads this file automatically before any test."""
+import smtplib
+
 import pytest
 import requests
 
@@ -13,6 +15,7 @@ def no_internet(monkeypatch):
     def refuse(*args, **kwargs):
         raise RuntimeError("A test tried to use the internet! Use a fake instead.")
     monkeypatch.setattr(requests.Session, "send", refuse)
+    monkeypatch.setattr(smtplib, "SMTP_SSL", refuse)          # and no real emails
 
 
 @pytest.fixture

@@ -15,13 +15,15 @@ Examples:
     python -m f1platform telemetry --year 2024 --session-key 9550 --drivers 14 63
     python -m f1platform warehouse
     python -m f1platform warehouse --season 2024
+    python -m f1platform alert --test
 """
 import argparse
 
 import pandas as pd
 import requests
-from sqlalchemy.exc import OperationalError, ProgrammingError
+from sqlalchemy.exc import OperationalError, ProgrammingError, SQLAlchemyError
 
+from f1platform.alerts import AlertError, describe_failure, send_email
 from f1platform.bronze import BRONZE_ROOT, read_manifest
 from f1platform.checks import DataQualityError, print_report, remember_report
 from f1platform.clients import make_jolpica_client, make_openf1_client
@@ -105,6 +107,12 @@ def build_parser() -> argparse.ArgumentParser:
     warehouse_cmd = subparsers.add_parser(
         "warehouse", help="Load silver into PostgreSQL and check that both match")
     warehouse_cmd.add_argument("--season", type=int, help="e.g. 2024; leave out to load every season")
+
+    alert_cmd = subparsers.add_parser("alert", help="Send yourself an email about a failed task")
+    what = alert_cmd.add_mutually_exclusive_group(required=True)
+    what.add_argument("--test", action="store_true", help="send a test email")
+    what.add_argument("--task", help="the Airflow task that failed, e.g. silver_openf1")
+    alert_cmd.add_argument("--run-id", default="", help="the name of the Airflow run")
 
     return parser
 
@@ -373,6 +381,26 @@ def run_warehouse(args: argparse.Namespace) -> int:
     return 1 if any(report.values()) else 0
 
 
+def run_alert(args: argparse.Namespace) -> int:
+    """Send a test email, or tell what went wrong in an Airflow task."""
+    try:
+        if args.test:
+            text = "✅ Test: your F1 pipeline can reach you"
+        else:
+            command = args.task.replace("_", "-")       # silver_openf1 -> silver-openf1
+            try:
+                text = describe_failure(make_engine(), command, args.run_id)
+            except (DatabaseNotConfiguredError, SQLAlchemyError):
+                text = (f"🟥 F1 pipeline: {command} failed\n"
+                        "The logbook could not be read either. Is PostgreSQL running?")
+        send_email(text)
+    except AlertError as error:
+        print(f"No email sent. {error}")
+        return 1
+    print("Email sent.")
+    return 0
+
+
 # command name -> the function that runs it
 COMMANDS = {
     "jolpica": run_jolpica,
@@ -387,6 +415,7 @@ COMMANDS = {
     "fill-gaps": run_fill_gaps,
     "telemetry": run_telemetry,
     "warehouse": run_warehouse,
+    "alert": run_alert,
 }
 
 
@@ -406,6 +435,6 @@ def main(argv: list[str] | None = None) -> int:
             return SKIPPED
         return COMMANDS[args.command](args)
 
-    if args.command == "manifest" or getattr(args, "dry_run", False):
-        return work()                    # only looking, so there is nothing to log
+    if args.command in ("manifest", "alert") or getattr(args, "dry_run", False):
+        return work()                    # nothing changes in the data, so there is nothing to log
     return run_logged(args.command, season, work)
