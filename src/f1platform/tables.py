@@ -14,6 +14,7 @@ Fact tables hold what happened, mostly as numbers. Their "grain" says what one r
 from sqlalchemy import (
     BigInteger,
     Boolean,
+    CheckConstraint,
     Column,
     Date,
     DateTime,
@@ -141,4 +142,33 @@ fact_pit_stop = Table(
     Column("pit_time_utc", DateTime(timezone=True)),
     Column("pit_lane_seconds", Double),
     Column("stationary_seconds", Double),        # empty for older races
+)
+
+
+# ---------- The logbook (monitoring) ----------
+
+log_run = Table(                                 # one row = one command that was run
+    "log_run", metadata,
+    number_key("run_key"),
+    Column("command", Text, nullable=False),     # "silver", "warehouse", ...
+    Column("season", Integer),                   # empty when the command covers every season
+    Column("airflow_run_id", Text),              # empty when you ran it by hand
+    Column("started_at", DateTime(timezone=True), nullable=False),
+    Column("finished_at", DateTime(timezone=True)),    # empty while it is still running
+    Column("status", Text, nullable=False),
+    Column("message", Text),                     # the reason, when it failed
+    CheckConstraint("status IN ('running', 'success', 'failed')", name="log_run_status"),
+)
+
+log_check = Table(                               # one row = one check in one run
+    "log_check", metadata,
+    number_key("check_key"),
+    Column("run_key", ForeignKey("log_run.run_key"), nullable=False, index=True),
+    Column("source", Text, nullable=False),      # "jolpica", "openf1", "warehouse", ...
+    Column("season", Integer),
+    Column("session_key", Integer),              # filled in when the check is about one race
+    Column("rule", Text, nullable=False),        # "results: exactly one winner per race"
+    Column("result", Text, nullable=False),
+    Column("problems", Text),                    # what was wrong; empty when it passed
+    CheckConstraint("result IN ('pass', 'warn', 'fail')", name="log_check_result"),
 )
