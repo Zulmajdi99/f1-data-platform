@@ -5,7 +5,10 @@
 An end-to-end Formula 1 data platform, built step by step. It downloads race data from three
 public sources, keeps every raw response, checks the quality, and turns it into clean tables that
 can be queried with SQL. The clean tables are loaded into a PostgreSQL star schema. Airflow runs
-the whole pipeline every week during the F1 season.
+the whole pipeline every week during the F1 season, every run is written in a logbook, and a
+failure sends an email.
+
+![The health report: every race of 2021-2026 as a green or yellow square](docs/health_report.png)
 
 ## How it works
 
@@ -36,18 +39,38 @@ the whole pipeline every week during the F1 season.
 | `dim_race`, `dim_driver`, `dim_team`, `dim_circuit` | one race, driver, team or circuit | 137, 58, 14, 30 |
 | `fact_race_result` | one driver in one race | 2,784 |
 | `fact_sprint_result` | one driver in one sprint | 612 |
-| `fact_lap` | one lap of one driver, with its tyre and tyre age | 151,547 |
-| `fact_pit_stop` | one pit stop of one driver | 4,961 |
+| `fact_lap` | one lap of one driver, with its tyre and tyre age | 151,993 |
+| `fact_pit_stop` | one pit stop of one driver | 5,180 |
+
+Laps and pit stops have a `data_source` column, which says where each row came from.
 
 Dimensions are upserted, so their keys never change. Facts are replaced per season in one
 transaction. Alembic migrations in `migrations/` describe every change to the tables.
 Telemetry stays in Parquet, because it is too large to be worth copying.
+
+### Monitoring
+
+```
+ every command ──► log_run + log_check ──► health report (a web page)
+                           │
+                           └──► email, when an Airflow task fails for good
+```
+
+| Card | Meaning | What happens |
+|---|---|---|
+| Green | The check passed | It is written in the logbook |
+| Yellow | Possible, but unusual, such as a race with half the normal laps | The data is kept, and a person should look at it |
+| Red | Wrong, such as a race with two winners | The clean tables are not written, and the next Airflow tasks do not run |
+
+`log_run` has one row per command and `log_check` has one row per check. The logbook only watches:
+if PostgreSQL is off, the download still works.
 
 ## What is in the lake
 
 | Source | Data | Seasons |
 |---|---|---|
 | [Jolpica-F1](https://github.com/jolpica/jolpica-f1) | Results, qualifying, sprints, schedule, drivers, teams, circuits | 2021-2026 |
+| Jolpica-F1 (filled gaps) | Laps and pit stops that OpenF1 does not have | 7 races of 2023 and 2025 |
 | [OpenF1](https://openf1.org) | Laps, tyre stints, pit stops, weather, race control, results | 2023-2026 |
 | [FastF1](https://github.com/theOehrly/Fast-F1) | Laps, tyre stints, pit stops, weather, race control | 2021-2022 |
 | OpenF1 telemetry | Speed, throttle, brake, gear, RPM, DRS (about 4 readings per second) | Chosen races only |
@@ -89,6 +112,13 @@ python -m f1platform silver-fastf1 --season 2021
 These files come from the free mirror of the FastF1 project. They contain F1's own session keys,
 which OpenF1 uses too, so both sources fit in the same tables.
 
+OpenF1 has no pit stops for the first races of 2023, and it misses laps of Miami 2025. After
+building both seasons, borrow them from Jolpica:
+
+```
+python -m f1platform fill-gaps
+```
+
 Telemetry for two drivers in one race:
 
 ```
@@ -113,6 +143,15 @@ alembic upgrade head
 python -m f1platform warehouse
 ```
 
+### The health report
+
+```
+python -m f1platform report
+```
+
+This writes `data/reports/health.html`. The page shows what failed and is not repaired yet, every
+race as a green or yellow square, the size of the warehouse and the newest runs.
+
 ### Run it every week with Airflow
 
 Needs [Docker Desktop](https://docs.docker.com/desktop/), the warehouse above and the `.env` file.
@@ -135,11 +174,23 @@ openf1_sync ──► silver_openf1 ───┘
 | When | Every Tuesday at 08:00 (Kuala Lumpur), March to December |
 | Which season | The current one, or the one typed in the Trigger window |
 | A task fails | Two more tries, 5 minutes apart. The tasks after it do not run, so the warehouse keeps its old data |
+| It still fails after the last try | You get an email with the reason, if you added the email settings |
+| No race has finished yet this season | The tasks that need a race are skipped, which is not a failure |
 | The computer was off | Airflow catches up when it starts. One run downloads every missing race |
 
 Airflow and `f1platform` share one image but have separate virtual environments, because they need
 different versions of the same packages. This setup is for one computer: the page has no login and
 can only be opened from that computer.
+
+### Email when something fails
+
+Create an [app password](https://support.google.com/accounts/answer/185833) in your Google account
+and put it in `.env` with your Gmail address (see Settings). The email goes from you to yourself.
+Try it:
+
+```
+python -m f1platform alert --test
+```
 
 ## Settings
 
@@ -147,11 +198,12 @@ The defaults work without any setup. To change one, copy `.env.example` to `.env
 
 | Setting | Default | Meaning |
 |---|---|---|
-| `F1_DATA_DIR` | `data` | Folder for bronze and silver |
+| `F1_DATA_DIR` | `data` | Folder for bronze, silver and the report |
 | `F1_LOG_LEVEL` | `INFO` | How much the tool prints |
 | `F1_DB_PASSWORD` | none | PostgreSQL password, needed only for the warehouse |
 | `F1_DB_HOST`, `F1_DB_PORT` | `localhost`, `5432` | Where PostgreSQL runs |
 | `F1_DB_NAME`, `F1_DB_USER` | `f1`, `f1_user` | Database and user |
+| `F1_EMAIL_ADDRESS`, `F1_EMAIL_APP_PASSWORD` | none | Gmail address and app password, needed only for the emails |
 
 ## Tests
 
@@ -160,7 +212,7 @@ python -m pytest
 ruff check .
 ```
 
-The tests never use the internet. GitHub Actions runs them on every push. There it also starts a
+The tests never use the internet and never send an email. GitHub Actions runs them on every push. There it also starts a
 PostgreSQL server for the warehouse tests, and it builds the Airflow image to test the DAGs. Both
 are skipped on a laptop.
 
@@ -171,6 +223,9 @@ are skipped on a laptop.
 - The same driver can use two car numbers in one season, and a car number can change hands.
 - The 2024 São Paulo race started 90 minutes earlier than Jolpica's schedule says (rain).
 - In Austria 2022 the tyre lap counter was broken, so the tyre stints come from the pit stops.
+- OpenF1 misses 446 laps of Miami 2025. Jolpica has them, and the laps that both have agree.
+- A pit stop of 10 minutes or more is a red flag: the cars wait in the pit lane.
+- Disqualified drivers have 0 official laps, but their laps were timed.
 - Telemetry has sensor glitches such as 104% throttle. They become empty values.
 
 ## Roadmap
@@ -181,6 +236,7 @@ are skipped on a laptop.
 - [x] Phase 4: PostgreSQL star schema with migrations, safe reloads and checks against silver
 - [x] Extra seasons: 2021 and 2022 with FastF1
 - [x] Phase 5: weekly runs with Airflow in Docker, with retries and tested DAGs
-- [ ] Later: monitoring, machine learning, API, dashboard
+- [x] Phase 6: logbook, warnings for strange data, filled gaps, email alerts and a health report
+- [ ] Later: machine learning, API, dashboard
 
 This is an unofficial, personal learning project. It is not connected to Formula 1.

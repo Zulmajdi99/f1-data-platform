@@ -77,7 +77,7 @@ dim_race = Table(
     Column("circuit_key", ForeignKey("dim_circuit.circuit_key"), nullable=False),
     Column("race_date_local", Date, nullable=False),
     Column("race_start_utc", DateTime(timezone=True)),             # unknown for very old races
-    Column("session_key", Integer, unique=True),                   # OpenF1; empty before 2023
+    Column("session_key", Integer, unique=True),                   # F1's own number for the race
     UniqueConstraint("season", "round"),
 )
 
