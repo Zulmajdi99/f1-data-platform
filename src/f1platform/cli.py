@@ -30,9 +30,9 @@ from f1platform.database import DatabaseNotConfiguredError, make_engine
 from f1platform.dimensions import seasons_in_silver
 from f1platform.fastf1_sync import sync_fastf1_races
 from f1platform.gaps import KNOWN_GAPS, fill_gap
-from f1platform.incremental import sync_openf1_races
+from f1platform.incremental import season_has_started, sync_openf1_races
 from f1platform.landing import land_jolpica_season, land_openf1_session
-from f1platform.logbook import report_problem, run_logged
+from f1platform.logbook import SKIPPED, report_problem, run_logged
 from f1platform.logging_config import setup_logging
 from f1platform.settings import settings
 from f1platform.silver import SILVER_ROOT, build_jolpica_season
@@ -390,15 +390,22 @@ COMMANDS = {
 }
 
 
+# These need at least one finished race
+NEEDS_A_RACE = {"silver-openf1", "crosswalk", "warehouse"}
+
+
 def main(argv: list[str] | None = None) -> int:
     """Read the command line, run the chosen command, return an exit code (0 = OK)."""
     args = build_parser().parse_args(argv)
     setup_logging(settings.log_level)
+    season = getattr(args, "season", None) or getattr(args, "year", None)
 
     def work() -> int:
+        if args.command in NEEDS_A_RACE and season and not season_has_started(season):
+            report_problem(f"\nNo race has finished in {season} yet, so there is nothing to do.")
+            return SKIPPED
         return COMMANDS[args.command](args)
 
     if args.command == "manifest" or getattr(args, "dry_run", False):
         return work()                    # only looking, so there is nothing to log
-    season = getattr(args, "season", None) or getattr(args, "year", None)
     return run_logged(args.command, season, work)

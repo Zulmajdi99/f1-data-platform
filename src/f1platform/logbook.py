@@ -18,6 +18,7 @@ from f1platform.tables import log_check, log_run
 logger = logging.getLogger(__name__)
 
 PROBLEMS: list[str] = []     # what went wrong in this run, in words
+SKIPPED = 99                 # exit code for "nothing to do". Airflow marks such a task as "skipped"
 
 
 def report_problem(text: str) -> None:
@@ -73,5 +74,5 @@ def run_logged(command: str, season: int | None, work: Callable[[], int]) -> int
         PROBLEMS.append(f"{type(error).__name__}: {error}")
         finish_run(run_key, "failed")
         raise
-    finish_run(run_key, "success" if exit_code == 0 else "failed")
+    finish_run(run_key, "success" if exit_code in (0, SKIPPED) else "failed")
     return exit_code

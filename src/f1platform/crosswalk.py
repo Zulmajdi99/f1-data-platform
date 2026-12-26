@@ -103,6 +103,21 @@ def load_calendar(season, bronze_root=None):
     return calendar
 
 
+def races_in_silver(calendar, season, silver_root=None):
+    """Only the races whose timing data is in silver. During a season, most of the calendar is
+    still in the future."""
+    source = timing_source(season)
+
+    def has_drivers(race):
+        partitions = {"year": season, "session_key": race["session_key"]}
+        return silver_path(source, "drivers", partitions, silver_root).exists()
+
+    ready = [race for race in calendar if not race.get("is_cancelled") and has_drivers(race)]
+    if not ready:
+        raise FileNotFoundError(f"No {source} races in silver for {season}")
+    return ready
+
+
 def load_openf1_drivers(season, session_keys, silver_root=None):
     """The driver lists of every race that is already in silver."""
     source = timing_source(season)
@@ -119,12 +134,14 @@ def load_openf1_drivers(season, session_keys, silver_root=None):
 def build_crosswalk(season, bronze_root=None, silver_root=None):
     """Build and save the three maps for one season. Writes nothing if any check fails.
     Returns {table: silver path}."""
-    calendar = load_calendar(season, bronze_root)
+    calendar = races_in_silver(load_calendar(season, bronze_root), season, silver_root)
     races = read_silver("jolpica", "races", {"season": season}, silver_root)
     results = read_silver("jolpica", "results", {"season": season}, silver_root)
-    expected = [race["session_key"] for race in calendar if not race.get("is_cancelled")]
 
     race_map = match_races(calendar, races)
+    waiting = ~race_map["round"].isin(results["round"])     # raced, but not in Jolpica yet
+    expected = {race["session_key"] for race in calendar} - set(race_map.loc[waiting, "session_key"])
+    race_map = race_map[~waiting].reset_index(drop=True)
     openf1_drivers = load_openf1_drivers(season, race_map["session_key"], silver_root)
     entries = match_entries(openf1_drivers, race_map, results)
     drivers, teams = driver_map(entries), team_map(entries)

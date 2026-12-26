@@ -8,6 +8,7 @@ from f1platform.bronze import read_manifest, utc_now, write_bronze
 from f1platform.extractors.openf1 import get_sessions
 from f1platform.http_client import HttpClient
 from f1platform.landing import OPENF1_SESSION_ENDPOINTS, land_openf1_session
+from f1platform.silver import load_latest
 
 logger = logging.getLogger(__name__)
 
@@ -40,6 +41,18 @@ def find_missing_races(calendar: list[dict], manifest: list[dict], now: datetime
         and not landed.get(race["session_key"], set()) >= needed
     ]
     return sorted(missing, key=lambda race: race["date_start"])
+
+
+def season_has_started(year: int, now: datetime | None = None, bronze_root=None) -> bool:
+    """False only if the newest calendar in bronze has no finished race yet.
+    Without a calendar we cannot know, so the answer is True and the normal errors will speak."""
+    try:
+        _, _, calendar = load_latest("openf1", "sessions", {"year": year}, bronze_root)
+    except FileNotFoundError:
+        return True
+    now = now or utc_now()
+    return any(not race.get("is_cancelled") and datetime.fromisoformat(race["date_end"]) < now
+               for race in calendar)
 
 
 def sync_openf1_races(client: HttpClient, year: int, limit: int | None = None,

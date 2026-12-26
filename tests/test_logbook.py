@@ -97,3 +97,8 @@ def test_looking_is_not_logged(engine, monkeypatch):
     monkeypatch.setattr(cli, "read_manifest", lambda: [])
     assert cli.main(["manifest"]) == 0
     assert rows(engine, log_run) == []
+
+
+def test_nothing_to_do_is_not_a_failure(engine):
+    assert logbook.run_logged("crosswalk", 2027, lambda: logbook.SKIPPED) == 99
+    assert rows(engine, log_run)[0].status == "success"

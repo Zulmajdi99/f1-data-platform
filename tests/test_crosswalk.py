@@ -73,6 +73,26 @@ def test_one_driver_may_use_two_numbers(tmp_path):
     assert drivers.loc[drivers["driver_id"] == "driver10", "driver_number"].tolist() == [10, 50]
 
 
+# ---------- in the middle of a season ----------
+
+def test_a_race_in_the_future_is_left_out(tmp_path):
+    """Round 2 is on the calendar, but it has no timing data and no results yet."""
+    data = fake_season()
+    data["results"] = data["results"][data["results"]["round"] == 1]
+    data["openf1_drivers"] = data["openf1_drivers"][data["openf1_drivers"]["session_key"] == 101]
+    save(tmp_path, data)
+    build(tmp_path)
+    assert read_silver("crosswalk", "races", {"season": 2024}, tmp_path / "silver")["round"].tolist() == [1]
+
+
+def test_a_race_that_jolpica_does_not_have_yet_waits(tmp_path):
+    data = fake_season()
+    data["results"] = data["results"][data["results"]["round"] == 1]
+    save(tmp_path, data)
+    build(tmp_path)
+    assert read_silver("crosswalk", "races", {"season": 2024}, tmp_path / "silver")["round"].tolist() == [1]
+
+
 # ---------- the whole build ----------
 
 def test_build_writes_three_maps_and_is_idempotent(tmp_path):

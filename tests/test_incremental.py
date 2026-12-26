@@ -123,3 +123,29 @@ def test_command_exit_codes(world, monkeypatch, capsys):
     world.broken.clear()
     assert cli.main(["openf1-sync", "--year", "2024"]) == 0
     assert "still missing: 0" in capsys.readouterr().out
+
+
+# ---------- has the season started? ----------
+
+@pytest.mark.parametrize(("calendar", "started"), [
+    (CALENDAR, True),
+    ([race(3, "2024-12-08")], False),                          # only a race in the future
+    ([race(1, "2024-03-02", is_cancelled=True)], False),
+    ([], False),
+])
+def test_season_has_started(tmp_path, calendar, started):
+    bronze.write_bronze(calendar, "openf1", "sessions", {"year": 2024}, root=tmp_path)
+    assert incremental.season_has_started(2024, NOW, tmp_path) is started
+
+
+def test_without_a_calendar_the_normal_errors_speak(tmp_path):
+    assert incremental.season_has_started(2024, NOW, tmp_path) is True
+
+
+@pytest.mark.parametrize("command", [["silver-openf1", "--year", "2027"],
+                                     ["crosswalk", "--season", "2027"],
+                                     ["warehouse", "--season", "2027"]])
+def test_before_the_first_race_the_command_is_skipped(monkeypatch, capsys, command):
+    monkeypatch.setattr(cli, "season_has_started", lambda season: False)
+    assert cli.main(command) == 99
+    assert "No race has finished in 2027 yet" in capsys.readouterr().out
