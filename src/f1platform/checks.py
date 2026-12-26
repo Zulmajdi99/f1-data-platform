@@ -193,10 +193,10 @@ def check_telemetry(telemetry, laps):
     }
 
 
-def print_report(report):
-    """Show a tick or a cross for each rule."""
+def print_report(report, card="FAIL"):
+    """Show PASS, or the card (FAIL or WARN), for each rule."""
     for rule, problems in report.items():
-        print(("PASS  " if not problems else "FAIL  ") + rule)
+        print(("PASS  " if not problems else card + "  ") + rule)
         for problem in problems:
             print("        -", problem)
 
@@ -205,12 +205,13 @@ def print_report(report):
 REMEMBERED: list[dict] = []
 
 
-def remember_report(report, source, season=None, session_key=None):
-    """Put every result in the tray, as rows for the log_check table."""
+def remember_report(report, source, season=None, session_key=None, card="fail"):
+    """Put every result in the tray, as rows for the log_check table.
+    card: what a problem means, "fail" (red card) or "warn" (yellow card)."""
     for rule, problems in report.items():
         REMEMBERED.append({
             "source": source, "season": season, "session_key": session_key, "rule": rule,
-            "result": "fail" if problems else "pass",
+            "result": card if problems else "pass",
             "problems": "; ".join(problems) or None,
         })
 

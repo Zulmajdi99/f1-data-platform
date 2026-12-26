@@ -17,6 +17,7 @@ Examples:
 """
 import argparse
 
+import pandas as pd
 import requests
 from sqlalchemy.exc import OperationalError, ProgrammingError
 
@@ -36,6 +37,7 @@ from f1platform.silver import SILVER_ROOT, build_jolpica_season
 from f1platform.silver_fastf1 import build_fastf1_season
 from f1platform.silver_openf1 import build_openf1_race, build_openf1_year
 from f1platform.sources import timing_source
+from f1platform.strange import find_strange, race_numbers
 from f1platform.telemetry import build_telemetry, land_telemetry
 from f1platform.warehouse import check_warehouse, load_warehouse
 
@@ -340,6 +342,13 @@ def run_warehouse(args: argparse.Namespace) -> int:
     print("\nWarehouse compared with silver:")
     print_report(report)
     remember_report(report, "warehouse", args.season)
+
+    print("\nStrange data (yellow cards, they never stop the pipeline):")
+    for season in seasons:
+        strange = find_strange(race_numbers(engine, season), pd.Timestamp.now(tz="UTC"))
+        print(f"Season {season}")
+        print_report(strange, card="WARN")
+        remember_report(strange, "strange", season, card="warn")
     return 1 if any(report.values()) else 0
 
 

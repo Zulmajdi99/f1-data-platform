@@ -10,6 +10,7 @@ from sqlalchemy.exc import IntegrityError
 from f1platform.database import make_engine
 from f1platform.settings import Settings
 from f1platform.silver import read_silver, write_silver
+from f1platform.strange import race_numbers
 from f1platform.tables import metadata
 from f1platform.warehouse import check_warehouse, load_warehouse
 
@@ -124,3 +125,12 @@ def test_a_season_with_fastf1_timing(engine, silver):
     assert loaded[2021] == loaded[SEASON]
     report = check_warehouse(engine, [2021, SEASON], silver)
     assert len(report) == 8 and not any(report.values())
+
+
+def test_the_numbers_of_a_race(engine, silver):
+    """2 drivers with 2 laps each, and 1 pit stop. Lap times and tyres are all known."""
+    load_warehouse(engine, silver_root=silver)
+    [race] = race_numbers(engine, SEASON).to_dict("records")
+    assert (race["drivers"], race["race_laps"], race["usual_laps"]) == (2, 2, 2)
+    assert (race["pct_laps_found"], race["pct_no_time"], race["pct_no_tyre"]) == (100, 0, 0)
+    assert (race["stops_per_driver"], race["middle_stop_seconds"]) == (0.5, 22.5)

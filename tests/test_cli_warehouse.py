@@ -2,7 +2,7 @@
 import pytest
 from sqlalchemy.exc import OperationalError, ProgrammingError
 
-from f1platform import cli
+from f1platform import checks, cli
 from f1platform.database import DatabaseNotConfiguredError
 
 
@@ -19,6 +19,8 @@ def fake_load(monkeypatch):
     monkeypatch.setattr(cli, "seasons_in_silver", lambda: [2023, 2024])
     monkeypatch.setattr(cli, "load_warehouse", load)
     monkeypatch.setattr(cli, "check_warehouse", lambda engine, seasons: {"laps match": []})
+    monkeypatch.setattr(cli, "race_numbers", lambda engine, season: "races")
+    monkeypatch.setattr(cli, "find_strange", lambda races, now: {"pit stops": []})
     return asked
 
 
@@ -37,6 +39,14 @@ def test_a_difference_with_silver_returns_1(fake_load, monkeypatch, capsys):
     monkeypatch.setattr(cli, "check_warehouse", lambda engine, seasons: {"laps match": ["99 rows"]})
     assert cli.main(["warehouse"]) == 1
     assert "FAIL  laps match" in capsys.readouterr().out
+
+
+def test_a_yellow_card_is_shown_but_does_not_stop_anything(fake_load, monkeypatch, capsys):
+    monkeypatch.setattr(cli, "find_strange", lambda races, now: {"pit stops": ["round 1: 9 stops"]})
+    assert cli.main(["warehouse", "--season", "2024"]) == 0
+    assert "WARN  pit stops" in capsys.readouterr().out
+    assert [(row["source"], row["result"]) for row in checks.REMEMBERED] == [
+        ("warehouse", "pass"), ("strange", "warn")]
 
 
 @pytest.mark.parametrize(("error", "advice"), [
