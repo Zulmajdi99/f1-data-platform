@@ -17,6 +17,7 @@ Examples:
     python -m f1platform warehouse --season 2024
     python -m f1platform alert --test
     python -m f1platform report
+    python -m f1platform features
 """
 import argparse
 
@@ -32,6 +33,7 @@ from f1platform.crosswalk import build_crosswalk
 from f1platform.database import DatabaseNotConfiguredError, make_engine
 from f1platform.dimensions import seasons_in_silver
 from f1platform.fastf1_sync import sync_fastf1_races
+from f1platform.features import check_pre_race, make_pre_race, save_pre_race
 from f1platform.gaps import KNOWN_GAPS, fill_gap
 from f1platform.incremental import season_has_started, sync_openf1_races
 from f1platform.landing import land_jolpica_season, land_openf1_session
@@ -117,6 +119,8 @@ def build_parser() -> argparse.ArgumentParser:
     alert_cmd.add_argument("--run-id", default="", help="the name of the Airflow run")
 
     subparsers.add_parser("report", help="Make the health report, a web page")
+
+    subparsers.add_parser("features", help="Build the table that the machine learning models learn from")
 
     return parser
 
@@ -425,6 +429,38 @@ def run_report(args: argparse.Namespace) -> int:
     return 0
 
 
+def run_features(args: argparse.Namespace) -> int:
+    """Warehouse + silver -> quality checks -> the feature table."""
+    try:
+        table = make_pre_race(make_engine())
+        print("\nChecks:")
+        print_report(check_pre_race(table))
+        path = save_pre_race(table)
+    except DatabaseNotConfiguredError as error:
+        report_problem(f"\nCannot connect: {error}")
+        return 1
+    except OperationalError:
+        report_problem("\nCannot connect to PostgreSQL. Is it running?")
+        return 1
+    except ProgrammingError:
+        report_problem("\nThe tables are not up to date. Run: alembic upgrade head")
+        return 1
+    except EmptyWarehouseError as error:
+        report_problem(f"\n{error}. Load it first: python -m f1platform warehouse")
+        return 1
+    except FileNotFoundError as error:
+        report_problem(f"\nSomething is missing in silver: {error}")
+        return 1
+    except DataQualityError as error:
+        report_problem(f"\nQuality gate FAILED, nothing was written: {error}")
+        return 1
+
+    races = len(table.groupby(["season", "round"]))
+    print(f"\nDone: {len(table)} rows from {races} races")
+    print("  ", path)
+    return 0
+
+
 # command name -> the function that runs it
 COMMANDS = {
     "jolpica": run_jolpica,
@@ -441,6 +477,7 @@ COMMANDS = {
     "warehouse": run_warehouse,
     "alert": run_alert,
     "report": run_report,
+    "features": run_features,
 }
 
 
