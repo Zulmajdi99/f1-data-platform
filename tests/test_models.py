@@ -67,3 +67,60 @@ def test_the_answers_of_the_exam_are_never_used(table):
     upside_down = exam.assign(podium=~exam["podium"], finish_position=13 - exam["finish_position"])
     for model in (models.podium_model(CLUES), models.finish_model(CLUES)):
         pd.testing.assert_series_equal(model(past, exam), model(past, upside_down))
+
+
+# ---------- Trees ----------
+
+
+def test_the_tree_models_beat_a_lazy_guess(table):
+    podium = scoring.scoreboard(table, {"trees": models.podium_trees(CLUES),
+                                        "noise": models.podium_trees(["air_temp_c"])}, scoring.score_podium)
+    finish = scoring.scoreboard(table, {"trees": models.finish_trees(CLUES),
+                                        "middle": scoring.finish_in_the_middle}, scoring.score_finish)
+    miss, places = (board.groupby("method")[mark].mean()
+                    for board, mark in [(podium, "miss"), (finish, "places_off")])
+    assert miss["trees"] < miss["noise"]
+    assert places["trees"] < places["middle"]
+
+
+def test_trees_learn_an_if_rule_that_weights_cannot():
+    """Podium only if exactly one of the two clues is high. No fixed weight can describe that."""
+    dice = np.random.default_rng(3)
+    past = pd.DataFrame({"grid": dice.uniform(0, 1, 400), "driver_form": dice.uniform(0, 1, 400)})
+    past["podium"] = (past["grid"] > 0.5) != (past["driver_form"] > 0.5)
+    clues = ["grid", "driver_form"]
+    correct = {name: ((method(past, past) > 0.5) == past["podium"]).mean() for name, method in [
+        ("weights", models.podium_model(clues)), ("trees", models.podium_trees(clues))]}
+    assert correct["weights"] < 0.65
+    assert correct["trees"] > 0.9
+
+
+def test_learning_by_heart_is_great_on_the_past_and_worse_in_the_exam(table):
+    _, past, exam = next(scoring.practice_exams(table))
+    by_heart = models.podium_trees(CLUES, models.BY_HEART)
+    careful = models.podium_trees(CLUES)
+
+    def miss(method, rows):
+        return scoring.score_podium(rows, method(past, rows))["miss"]
+
+    assert miss(by_heart, past) < miss(careful, past)
+    assert miss(by_heart, exam) > miss(careful, exam)
+
+
+def test_trees_accept_empty_clues_and_never_see_the_answers_of_the_exam(table):
+    _, past, exam = next(scoring.practice_exams(table))
+    exam = exam.assign(driver_form=np.nan)
+    upside_down = exam.assign(podium=~exam["podium"], finish_position=13 - exam["finish_position"])
+    for model in (models.podium_trees(CLUES), models.finish_trees(CLUES)):
+        assert model(past, exam).notna().all()
+        pd.testing.assert_series_equal(model(past, exam), model(past, upside_down))
+
+
+def test_the_reasons_add_up_to_the_prediction(table):
+    podium, finish = models.train_podium_trees(table, CLUES), models.train_finish_trees(table, CLUES)
+    rows = table.head(12)
+    total = models.reasons(podium, rows, CLUES).sum(axis=1)
+    chance = podium.predict_proba(rows[CLUES])[:, 1]
+    assert (1 / (1 + np.exp(-total))).to_numpy() == pytest.approx(chance, abs=1e-4)
+    places = models.reasons(finish, rows, CLUES).sum(axis=1)
+    assert places.to_numpy() == pytest.approx(finish.predict(rows[CLUES]), abs=1e-3)
