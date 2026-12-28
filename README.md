@@ -6,7 +6,8 @@ An end-to-end Formula 1 data platform, built step by step. It downloads race dat
 public sources, keeps every raw response, checks the quality, and turns it into clean tables that
 can be queried with SQL. The clean tables are loaded into a PostgreSQL star schema. Airflow runs
 the whole pipeline every week during the F1 season, every run is written in a logbook, and a
-failure sends an email.
+failure sends an email. Machine learning models then predict the race from what is known before the
+start.
 
 ![The health report: every race of 2021-2026 as a green or yellow square](docs/health_report.png)
 
@@ -65,6 +66,62 @@ Telemetry stays in Parquet, because it is too large to be worth copying.
 `log_run` has one row per command and `log_check` has one row per check. The logbook only watches:
 if PostgreSQL is off, the download still works.
 
+## Machine learning
+
+### Part 1: the pre-race prediction
+
+Two questions, answered for every driver just before the start: will this driver finish on the
+podium, and in which place?
+
+```
+ warehouse + silver ──► feature table ──► models ──► practice 2023-2025 ──► final exam 2026
+                        2,784 rows                   (learn from all        (opened once)
+                        10 clues                      seasons before)
+```
+
+The clues are the grid, the qualifying result and gap, the recent form of the driver and the team,
+the championship place, and the weather. They stop at the start of the race: nothing that happens
+later may be used.
+
+| Practice exams, 2023-2025 | Podium picks right (of 210) | Places off |
+|---|---|---|
+| Simple guess: everyone finishes where they start | 144 | 3.33 |
+| Logistic and ridge regression, 10 clues | 147 | **3.13** |
+| XGBoost, 10 clues | **148** | 3.20 |
+| XGBoost, 3 clues (grid, qualifying, team form) | **148** | - |
+| Small neural network (PyTorch), 10 clues | 142 | - |
+
+"Places off" is how many places the prediction is wrong per driver, on average. The XGBoost model
+with 3 clues was chosen for the podium, because it is as good as 10 clues and simpler. Ridge
+regression was chosen for the finishing place.
+
+**The final exam, 2026** (23 races, 22 drivers, new rules and new cars):
+
+| | Podium picks right (of 69) | Places off |
+|---|---|---|
+| Simple guess | 41 | 3.55 |
+| Chosen models | 41 | **3.24** |
+
+![Podium picks right in every race of 2026](docs/final_exam.png)
+
+- **Podium: a draw.** The model picks almost the same three drivers as the grid does.
+- **Finishing place: better by 0.31 places per driver.** Redrawing the 23 races 10,000 times gives
+  a range from 0.04 to 0.63, so it is probably not luck.
+- The chosen models were committed before the final exam was opened in the notebook. A rough test
+  with other models had looked at 2026 at the start of the phase, so the season was not completely
+  unseen.
+
+Make the feature table with `python -m f1platform features`. Experiments are logged with MLflow in
+`data/mlflow`, and SHAP values explain single predictions.
+
+### What a model may know
+
+| Model | Knows everything until | Status |
+|---|---|---|
+| Podium and finishing place | Just before the start | Done |
+| Tyre wear, lap times and strategy | The end of the current lap | Planned |
+| Championship simulator | The last finished race | Planned |
+
 ## What is in the lake
 
 | Source | Data | Seasons |
@@ -84,7 +141,7 @@ git clone https://github.com/Zulmajdi99/f1-data-platform.git
 cd f1-data-platform
 python -m venv .venv
 .venv\Scripts\activate
-python -m pip install -e ".[dev]"
+python -m pip install -e ".[dev,ml]"
 ```
 
 On Mac or Linux, activate with `source .venv/bin/activate` instead.
@@ -226,6 +283,8 @@ are skipped on a laptop.
 - OpenF1 misses 446 laps of Miami 2025. Jolpica has them, and the laps that both have agree.
 - A pit stop of 10 minutes or more is a red flag: the cars wait in the pit lane.
 - Disqualified drivers have 0 official laps, but their laps were timed.
+- The grid is very hard to beat: ten clues and four kinds of models improved the podium picks by at
+  most 4 of 210 in practice, and by none in the final exam.
 - Telemetry has sensor glitches such as 104% throttle. They become empty values.
 
 ## Roadmap
@@ -237,6 +296,9 @@ are skipped on a laptop.
 - [x] Extra seasons: 2021 and 2022 with FastF1
 - [x] Phase 5: weekly runs with Airflow in Docker, with retries and tested DAGs
 - [x] Phase 6: logbook, warnings for strange data, filled gaps, email alerts and a health report
-- [ ] Later: machine learning, API, dashboard
+- [x] Phase 7, part 1: pre-race prediction with scikit-learn, XGBoost, SHAP, MLflow and PyTorch
+- [ ] Phase 7, part 2: tyre wear, lap times, pit stops and a strategy simulator
+- [ ] Phase 7, part 3: championship simulator
+- [ ] Later: API, dashboard
 
 This is an unofficial, personal learning project. It is not connected to Formula 1.
