@@ -37,6 +37,7 @@ from f1platform.features import check_pre_race, make_pre_race, save_pre_race
 from f1platform.gaps import KNOWN_GAPS, fill_gap
 from f1platform.incremental import season_has_started, sync_openf1_races
 from f1platform.landing import land_jolpica_season, land_openf1_session
+from f1platform.laps import check_laps, make_laps, save_laps
 from f1platform.logbook import SKIPPED, report_problem, run_logged
 from f1platform.logging_config import setup_logging
 from f1platform.report import REPORT_PATH, EmptyWarehouseError, make_report
@@ -120,7 +121,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     subparsers.add_parser("report", help="Make the health report, a web page")
 
-    subparsers.add_parser("features", help="Build the table that the machine learning models learn from")
+    subparsers.add_parser("features", help="Build the tables that the machine learning models learn from")
 
     return parser
 
@@ -430,12 +431,17 @@ def run_report(args: argparse.Namespace) -> int:
 
 
 def run_features(args: argparse.Namespace) -> int:
-    """Warehouse + silver -> quality checks -> the feature table."""
+    """Warehouse + silver -> quality checks -> the two tables for the models."""
     try:
-        table = make_pre_race(make_engine())
-        print("\nChecks:")
+        engine = make_engine()
+        table = make_pre_race(engine)
+        print("\nChecks of the race table:")
         print_report(check_pre_race(table))
         path = save_pre_race(table)
+        laps = make_laps(engine)
+        print("\nChecks of the lap table:")
+        print_report(check_laps(laps))
+        laps_path = save_laps(laps)
     except DatabaseNotConfiguredError as error:
         report_problem(f"\nCannot connect: {error}")
         return 1
@@ -458,6 +464,8 @@ def run_features(args: argparse.Namespace) -> int:
     races = len(table.groupby(["season", "round"]))
     print(f"\nDone: {len(table)} rows from {races} races")
     print("  ", path)
+    print(f"Done: {len(laps)} laps, {(laps['label'] == 'clean').sum()} of them clean")
+    print("  ", laps_path)
     return 0
 
 

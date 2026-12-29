@@ -6,7 +6,7 @@ from sqlalchemy import create_engine, insert
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.pool import StaticPool
 
-from f1platform import cli, features
+from f1platform import cli, features, laps
 from f1platform.checks import DataQualityError
 from f1platform.database import DatabaseNotConfiguredError
 from f1platform.tables import (
@@ -192,14 +192,23 @@ def test_load_results_translates_the_keys_back_into_names():
 
 # ---------- The command ----------
 
+ONE_LAP = {"season": 2024, "round": 1, "race_name": "Test", "circuit_id": "monza",
+           "driver_id": "norris", "constructor_id": "mclaren", "lap_number": 5,
+           "compound": "HARD", "tyre_age_laps": 4.0, "stint_number": 1.0, "lap_seconds": 80.0,
+           "label": "clean"}
 
 def test_the_command_saves_the_table(season, monkeypatch, tmp_path, capsys):
     monkeypatch.setattr(cli, "make_engine", lambda: "engine")
     monkeypatch.setattr(cli, "make_pre_race", lambda engine: features.build_pre_race(*season))
+    monkeypatch.setattr(cli, "make_laps", lambda engine: pd.DataFrame([ONE_LAP]))
     monkeypatch.setattr(features, "PRE_RACE_PATH", tmp_path / "pre_race.parquet")
+    monkeypatch.setattr(laps, "LAPS_PATH", tmp_path / "laps.parquet")
     assert cli.main(["features"]) == 0
-    assert "144 rows from 12 races" in capsys.readouterr().out
+    output = capsys.readouterr().out
+    assert "144 rows from 12 races" in output
+    assert "1 laps, 1 of them clean" in output
     assert (tmp_path / "pre_race.parquet").exists()
+    assert (tmp_path / "laps.parquet").exists()
 
 
 def test_an_empty_warehouse_gives_advice(monkeypatch, capsys):
