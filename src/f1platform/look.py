@@ -1,0 +1,135 @@
+"""The look of the pit wall page: black, red lines, glowing cards and two moving cars.
+
+Everything here only makes pictures and HTML. All numbers come in from outside.
+"""
+from html import escape
+
+import altair as alt
+import pandas as pd
+
+RED, SILVER, GREEN = "#ff2d3d", "#c9d1db", "#35d07f"
+
+STYLE = """<style>
+.stApp { background: radial-gradient(1200px 500px at 75% -10%, #2a0a10 0%, #0a0b0e 55%); }
+.stApp h1 .stMarkdownColoredText { color: #ff2d3d !important; }
+.stApp h1 { text-transform: uppercase; letter-spacing: .06em; }
+.cards { display: flex; gap: 18px; flex-wrap: wrap; }
+.card { flex: 1 1 300px; background: #101217; border: 1px solid #2b2f38; border-radius: 12px;
+        padding: 18px 22px; }
+.card.red { border-color: #ff2d3d; box-shadow: 0 0 22px rgba(255,45,61,.28); }
+.card.silver { border-color: #8b93a0; }
+.card .name { font-size: 1.35rem; font-weight: 700; letter-spacing: .08em;
+              text-transform: uppercase; }
+.card.red .name { color: #ff5a67; }
+.card .what { color: #a5acb8; margin-bottom: 10px; }
+.card .row { display: flex; justify-content: space-between; align-items: baseline; gap: 12px;
+             border-top: 1px solid #23262e; padding: 8px 0; }
+.card .row span { color: #a5acb8; }
+.card .row b { font-size: 1.25rem; }
+.meter { height: 8px; border-radius: 4px; background: #23262e; overflow: hidden; }
+.meter div { height: 100%; border-radius: 4px; }
+</style>"""
+
+
+def card(name: str, what: str, rows: dict[str, str], colour: str, meter: float | None = None
+         ) -> str:
+    """One glowing card. meter = a chance from 0 to 1, drawn as a small bar."""
+    lines = "".join(f'<div class="row"><span>{escape(label)}</span><b>{escape(value)}</b></div>'
+                    for label, value in rows.items())
+    bar = ""
+    if meter is not None:
+        fill = RED if colour == "red" else SILVER
+        bar = (f'<div class="meter"><div style="width:{100 * meter:.0f}%;background:{fill}">'
+               "</div></div>")
+    return (f'<div class="card {colour}"><div class="name">{escape(name)}</div>'
+            f'<div class="what">{escape(what)}</div>{bar}{lines}</div>')
+
+
+def cards(*parts: str) -> str:
+    return f'<div class="cards">{"".join(parts)}</div>'
+
+
+def car(colour: str, name: str, path: str, move: str) -> str:
+    """A small car from above that drives along a path. move = the name of its animation."""
+    drive = f"offset-path:path('{path}');animation:{move} 12s linear infinite"
+    return f"""<g style="{drive}">
+      <rect x="-17" y="-8" width="5" height="16" rx="1" fill="{colour}"/>
+      <rect x="-14" y="-3.5" width="32" height="7" rx="3" fill="{colour}"/>
+      <rect x="15" y="-8" width="4" height="16" rx="1" fill="{colour}"/>
+      <rect x="-12" y="-9" width="8" height="4" rx="1" fill="#111"/>
+      <rect x="-12" y="5" width="8" height="4" rx="1" fill="#111"/>
+      <rect x="6" y="-8.5" width="7" height="4" rx="1" fill="#111"/>
+      <rect x="6" y="4.5" width="7" height="4" rx="1" fill="#111"/>
+      <circle cx="1" cy="0" r="3" fill="#111"/>
+      <text x="0" y="-15" text-anchor="middle" fill="{colour}" font-size="13"
+            font-weight="700">{escape(name)}</text></g>"""
+
+
+def frames(name: str, places: list[tuple[int, float]]) -> str:
+    """An animation: at this percent of the time, the car is at this percent of its path.
+    Before the first and after the last moment the car is invisible."""
+    begin, end = places[0][0], places[-1][0]
+    steps = "".join(f"{time}% {{ offset-distance: {place}%; opacity: 1; }}"
+                    for time, place in places)
+    hidden = "opacity: 0;"
+    before = f"0%, {begin - 0.1}% {{ {hidden} }}" if begin > 0 else ""
+    after = f"{end + 0.1}%, 100% {{ {hidden} }}" if end < 100 else ""
+    return f"@keyframes {name} {{ {before}{steps}{after} }}"
+
+
+def duel_picture(move: str, gap_after: float, laps_between: int) -> str:
+    """Two moments on the same piece of track. First one car stops and the other drives on.
+    Some laps later the other car stops. The end shows who is most likely in front."""
+    track = "M 0 150 C 250 150 300 105 500 105 S 780 150 1000 150"
+    pits = ("M 0 150 C 90 150 130 150 190 148 C 250 146 255 52 330 50 L 640 50 "
+            "C 720 50 730 125 800 135 C 860 145 920 150 1000 150")
+    you, rival = (RED, "YOU"), (SILVER, "RIVAL")
+    first, second = (you, rival) if move == "undercut" else (rival, you)
+    # in the first moment the rival is always the car in front
+    ahead, behind = 9, 1
+    begin_first, begin_second = (behind, ahead) if move == "undercut" else (ahead, behind)
+    first_in_front = (gap_after < 0) == (move == "undercut")
+    end_first, end_second = (98, 90) if first_in_front else (88, 97)
+    later = "1 LAP LATER" if laps_between == 1 else f"{laps_between} LAPS LATER"
+    says = {"YOU": "YOU STOP", "RIVAL": "THE RIVAL STOPS"}
+    drives = [
+        frames("pit1", [(0, begin_first), (15, 48), (23, 48), (42, 100)]),
+        frames("road1", [(0, begin_second), (24, 100)]),
+        frames("pit2", [(48, 0), (62, 48), (70, 48), (86, end_second), (100, end_second + 1)]),
+        frames("road2", [(64, 0), (86, end_first), (100, end_first + 1)]),
+        "@keyframes text1 { 0%, 44% { opacity: 1; } 46%, 100% { opacity: 0; } }",
+        "@keyframes text2 { 0%, 46% { opacity: 0; } 48%, 100% { opacity: 1; } }"]
+    words = 'x="20" y="28" fill="#fafafa" font-size="17" font-weight="700"'
+    return f"""<style>body {{ margin: 0; background: transparent; font-family: sans-serif; }}
+    {"".join(drives)}</style>
+    <svg viewBox="0 0 1000 200" width="100%" role="img"
+         aria-label="Two cars: {escape(move)}" style="display:block">
+      <path d="{track}" fill="none" stroke="#1b1e25" stroke-width="54"/>
+      <path d="{track}" fill="none" stroke="{SILVER}" stroke-width="2" opacity=".5"
+            stroke-dasharray="14 12"/>
+      <path d="{pits}" fill="none" stroke="#1b1e25" stroke-width="30"/>
+      <path d="{pits}" fill="none" stroke="{RED}" stroke-width="3"
+            style="filter:drop-shadow(0 0 6px {RED})"/>
+      <rect x="395" y="34" width="180" height="32" rx="4" fill="none" stroke="{RED}"/>
+      <text x="395" y="24" fill="#a5acb8" font-size="13">PIT BOX</text>
+      <text {words} style="animation:text1 12s linear infinite">{says[first[1]]} FIRST</text>
+      <text {words} style="animation:text2 12s linear infinite">{later}: {says[second[1]]}</text>
+      {car(*first, pits, "pit1")}{car(*second, track, "road1")}
+      {car(*second, pits, "pit2")}{car(*first, track, "road2")}
+    </svg>"""
+
+
+def draw_chances(curve: pd.DataFrame, gap: float) -> alt.LayerChart:
+    """The chance of both moves for every gap, with a line at the gap of now."""
+    table = curve.assign(percent=curve["chance"] * 100)
+    colour = alt.Color("move:N", title=None, legend=alt.Legend(orient="top"),
+                       scale=alt.Scale(domain=["undercut", "overcut"], range=[RED, SILVER]))
+    lines = alt.Chart(table).mark_line(strokeWidth=3).encode(
+        x=alt.X("gap:Q", title="Gap to the car in front (seconds)"),
+        y=alt.Y("percent:Q", title="Chance to be in front (%)",
+                scale=alt.Scale(domain=[0, 100])),
+        color=colour, tooltip=["move", "gap", alt.Tooltip("percent:Q", format=".0f")])
+    now = alt.Chart(pd.DataFrame({"gap": [gap], "text": ["your gap"]})).encode(x="gap:Q")
+    rule = now.mark_rule(color="#fafafa", strokeDash=[4, 4])
+    text = now.mark_text(color="#fafafa", align="left", dx=6, y=10).encode(text="text:N")
+    return (lines + rule + text).properties(height=300)

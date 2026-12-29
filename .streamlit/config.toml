@@ -11,4 +11,9 @@ toolbarMode = "viewer"          # no Deploy button: this page stays on your lapt
 
 [theme]
 base = "dark"
-primaryColor = "#e5484d"
+primaryColor = "#ff2d3d"
+backgroundColor = "#0a0b0e"
+secondaryBackgroundColor = "#14161b"
+borderColor = "#2b2f38"
+# A racing font from Google Fonts. Without internet you simply get a normal font.
+headingFont = "'Chakra Petch':https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@600;700&display=swap, sans-serif"

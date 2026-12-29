@@ -83,13 +83,14 @@ def page(monkeypatch):
 def test_the_page_works(page):
     assert not page.exception
     assert page.metric[0].value == "1"
-    assert len(page.tabs) == 4
+    assert len(page.tabs) == 5
     page.radio(key="stops").set_value(2).run()
     assert not page.exception
     page.slider(key="cost_test").set_value(12.0).run()
     page.radio(key="stops").set_value(1).run()
     page.toggle(key="show_computer").set_value(True).run()
     page.toggle(key="safety_car").set_value(True).run()
+    page.radio(key="watch").set_value("overcut").run()
     assert not page.exception
 
 

@@ -7,7 +7,9 @@ from dataclasses import replace
 import pandas as pd
 import streamlit as st
 
-from f1platform.laps import read_laps
+from f1platform import look
+from f1platform.duels import chance_curve, compare_moves, find_pairs, learn_duels
+from f1platform.laps import DRY, read_laps
 from f1platform.luck import learn_luck, play, summary
 from f1platform.pit_wall import (
     against_the_computer,
@@ -30,12 +32,14 @@ def learn_once():
     """This takes a few seconds, so we do it only once and keep the answer."""
     laps = read_laps()
     laps = laps[laps["season"] < FIRST_LOCKED_SEASON]
-    return circuit_names(laps), learn(laps), learn_luck(laps)
+    known = learn(laps)
+    return circuit_names(laps), known, learn_luck(laps), learn_duels(known, find_pairs(laps))
 
 
-st.title("🏁 The pit wall")
+st.html(look.STYLE)
+st.title("The :red[pit wall]")
 try:
-    names, known, luck = learn_once()
+    names, known, luck, duels = learn_once()
 except FileNotFoundError:
     st.error("The lap table is missing. Run this first: python -m f1platform features")
     st.stop()
@@ -66,8 +70,9 @@ if table.empty:
 best = table.iloc[0]
 best_tyres = best["tyres"].split(" - ")
 
-plan_tab, game_tab, radio_tab, luck_tab = st.tabs(
-    ["📋 The best plan", "🎮 Beat the computer", "🚨 Safety car!", "🎲 2,000 races"])
+plan_tab, duel_tab, game_tab, radio_tab, luck_tab = st.tabs(
+    ["📋 The best plan", "⚔️ Undercut or overcut", "🎮 Beat the computer", "🚨 Safety car!",
+     "🎲 2,000 races"])
 
 # ---------- 1. The best plan ----------
 
@@ -84,7 +89,40 @@ with plan_tab:
                "tyres, and the number is how many laps they drive. +7.1 s = 7.1 seconds slower "
                "than the best plan, in a race without safety cars.")
 
-# ---------- 2. Beat the computer ----------
+# ---------- 2. Undercut or overcut ----------
+
+with duel_tab:
+    st.write("You are stuck behind a rival. Both cars are equally fast and still have to stop. "
+             "Do you stop **first** (undercut) or **later** (overcut)?")
+    one, two = st.columns(2)
+    gap = one.slider("Gap to the car in front (seconds)", 0.0, 6.0, 1.5, 0.1, key="gap")
+    between = two.slider("Laps between the two stops", 1, 6, 2, key="between")
+    age = one.slider("Age of the old tyres (laps)", 5, 35, 20, key="age")
+    old_tyre = two.selectbox("Tyres now", DRY, index=1, key="old_tyre")
+    new_tyre = two.selectbox("New tyres", DRY, index=2, key="new_tyre")
+    moves = compare_moves(circuit, duels, gap, old_tyre, age, new_tyre, between)
+    best_move = moves["chance"].idxmax()
+    shown = []
+    for move, what in [("undercut", f"You stop first, the rival {between} laps later"),
+                       ("overcut", f"The rival stops first, you {between} laps later")]:
+        row = moves.loc[move]
+        after = "in front" if row["gap_after"] < 0 else "behind"
+        shown.append(look.card(move, what, {
+            "Chance to be in front": f"{row['chance']:.0%}",
+            "Seconds won on the rival": f"{row['seconds_won']:+.1f} s",
+            "Most likely, after both stops": f"{abs(row['gap_after']):.1f} s {after}",
+        }, "red" if move == best_move else "silver", row["chance"]))
+    st.html(look.cards(*shown))
+    watch = st.radio("Watch", ["undercut", "overcut"], horizontal=True, key="watch")
+    st.iframe(look.duel_picture(watch, moves.loc[watch, "gap_after"], between), height=210)
+    st.caption("The drawing shows the idea and the most likely end. The distances are not to scale.")
+    st.altair_chart(look.draw_chances(
+        chance_curve(circuit, duels, old_tyre, age, new_tyre, between), gap), width="stretch")
+    st.caption("How to read it: higher = a better chance to be in front after both stops. Learned "
+               "from more than 9,000 real pairs of cars. Traffic is only in here as luck: we do "
+               "not know where you come out of the pits.")
+
+# ---------- 3. Beat the computer ----------
 
 with game_tab:
     st.write("Make your own plan. Can you get as close as possible to the computer?")
@@ -93,7 +131,7 @@ with game_tab:
     tyres, stop_laps = [], []
     for number, column in enumerate(columns):
         with column:
-            tyres.append(st.selectbox(f"Tyre {number + 1}", ["SOFT", "MEDIUM", "HARD"],
+            tyres.append(st.selectbox(f"Tyre {number + 1}", DRY,
                                       index=min(number + 1, 2), key=f"tyre_{number}"))
             if number < stops:
                 start = max(circuit.race_laps * (number + 1) // (stops + 1) - 6, number + 1)
@@ -118,7 +156,7 @@ with game_tab:
         else:
             st.info(f"You are {slower:.1f} seconds slower than the computer. Try again!")
 
-# ---------- 3. Safety car! ----------
+# ---------- 4. Safety car! ----------
 
 with radio_tab:
     st.write(f"Your plan is **{best['tyres']}**, and you are still on your first tyres "
@@ -138,7 +176,7 @@ with radio_tab:
     else:
         st.warning("Too late: teams almost never drive these tyres for so long.")
 
-# ---------- 4. Luck ----------
+# ---------- 5. Luck ----------
 
 with luck_tab:
     result = summary(play(known, luck, here, races=2000, circuit=circuit))
@@ -152,4 +190,4 @@ with luck_tab:
     st.dataframe(shown.round(1), width="stretch")
 
 st.divider()
-st.caption("Learned from the dry races of 2021 to 2025. Not included: rain, traffic and overtaking.")
+st.caption("Learned from the dry races of 2021 to 2025. Not included: rain and traffic.")
