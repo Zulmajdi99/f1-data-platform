@@ -10,8 +10,8 @@ from test_luck import make_luck
 from test_pit_stops import make_laps
 from test_strategy import make_circuit
 
+from f1platform import features, pit_wall, strategy
 from f1platform import laps as laps_module
-from f1platform import pit_wall, strategy
 
 PAGE = Path(__file__).parents[1] / "app" / "pit_wall_page.py"
 
@@ -69,6 +69,10 @@ def forget():
     st.cache_resource.clear()
 
 
+def no_results():
+    raise FileNotFoundError
+
+
 @pytest.fixture
 def page(monkeypatch):
     laps = make_laps(safety_car=(5, 6, 30))
@@ -77,17 +81,44 @@ def page(monkeypatch):
     tyres = strategy.tyre_strength(laps).assign(start=[-0.3, 0.0, 0.2], wear=[1.3, 1.0, 0.8],
                                                 longest=[0.5, 0.7, 0.8])
     monkeypatch.setattr(strategy, "tyre_strength", lambda laps: tyres)
+    monkeypatch.setattr(features, "read_pre_race", no_results)
     return AppTest.from_file(str(PAGE), default_timeout=60).run()
+
+
+def start_the_race(page):
+    return next(button for button in page.button if "Start the race" in button.label).click().run()
+
+
+def test_play_against_the_teams(page):
+    assert page.selectbox(key="old_race").options == ["2023 Test", "2024 Test"]
+    page.radio(key="old_stops").set_value(1).run()
+    page.number_input(key="old_stop_40_1_0").set_value(25).run()
+    start_the_race(page)
+    assert not page.error                       # the safety car on lap 5 is too early for one stop
+    assert not page.exception
+    assert any("Your strategy is number" in str(box.value)
+               for box in [*page.success, *page.info, *page.warning])
+
+
+def test_the_safety_car_asks_a_question(page):
+    page.radio(key="old_stops").set_value(2).run()
+    page.number_input(key="old_stop_40_2_0").set_value(12).run()
+    page.number_input(key="old_stop_40_2_1").set_value(32).run()
+    start_the_race(page)
+    assert "a safety car" in page.error[0].value
+    next(button for button in page.button if "Box now" in button.label).click().run()
+    assert not page.exception
+    assert not page.error
 
 
 def test_the_page_works(page):
     assert not page.exception
     assert page.metric[0].value == "1"
-    assert len(page.tabs) == 5
-    page.radio(key="stops").set_value(2).run()
+    assert len(page.tabs) == 6
+    page.radio(key="mine_stops").set_value(2).run()
     assert not page.exception
     page.slider(key="cost_test").set_value(12.0).run()
-    page.radio(key="stops").set_value(1).run()
+    page.radio(key="mine_stops").set_value(1).run()
     page.toggle(key="show_computer").set_value(True).run()
     page.toggle(key="safety_car").set_value(True).run()
     page.radio(key="watch").set_value("overcut").run()

@@ -2,6 +2,7 @@
 
     python -m streamlit run app/pit_wall_page.py
 """
+import random
 from dataclasses import replace
 
 import pandas as pd
@@ -9,6 +10,7 @@ import streamlit as st
 
 from f1platform import look
 from f1platform.duels import chance_curve, compare_moves, find_pairs, learn_duels
+from f1platform.features import read_pre_race
 from f1platform.laps import DRY, read_laps
 from f1platform.luck import learn_luck, play, summary
 from f1platform.pit_wall import (
@@ -19,6 +21,16 @@ from f1platform.pit_wall import (
     draw_wins,
     radio_call,
     stints,
+)
+from f1platform.replay import (
+    all_drivers,
+    computer_drives,
+    make_replay,
+    next_question,
+    nice_name,
+    old_races,
+    real_plans,
+    seconds_lost,
 )
 from f1platform.strategy import all_strategies, learn
 
@@ -34,6 +46,45 @@ def learn_once():
     laps = laps[laps["season"] < FIRST_LOCKED_SEASON]
     known = learn(laps)
     return circuit_names(laps), known, learn_luck(laps), learn_duels(known, find_pairs(laps))
+
+
+@st.cache_resource(show_spinner="Opening the old races...")
+def open_old_races():
+    laps = read_laps()
+    laps = laps[laps["season"] < FIRST_LOCKED_SEASON]
+    plans = real_plans(laps)
+    races = old_races(laps, plans)
+    races = races[races["season"] > laps["season"].min()]       # we need an earlier season
+    races["label"] = races["season"].astype(str) + " " + races["race_name"]
+    try:
+        finish = read_pre_race()[["season", "round", "driver_id", "finish_position"]]
+    except FileNotFoundError:
+        finish = plans[["season", "round", "driver_id"]].assign(finish_position=float("nan"))
+    return laps, plans.merge(finish, how="left"), races.set_index("label")
+
+
+@st.cache_resource(show_spinner="Forgetting everything after this race...")
+def learn_before(season: int):
+    """What we knew before this season. So the computer cannot cheat."""
+    laps = open_old_races()[0]
+    past = laps[laps["season"] < season]
+    return learn(past), learn_luck(past)
+
+
+def choose_plan(race_laps: int, name: str) -> tuple[list[str], list[int]]:
+    """The boxes to make your own strategy. name keeps the boxes of two tabs apart."""
+    stops = st.radio("Pit stops", [1, 2, 3], horizontal=True, key=f"{name}_stops")
+    tyres, stop_laps = [], []
+    for number, column in enumerate(st.columns(stops + 1)):
+        with column:
+            tyres.append(st.selectbox(f"Tyre {number + 1}", DRY, index=min(number + 1, 2),
+                                      key=f"{name}_tyre_{number}"))
+            if number < stops:
+                start = max(race_laps * (number + 1) // (stops + 1) - 6, number + 1)
+                stop_laps.append(st.number_input(
+                    f"Stop {number + 1} on lap", 1, race_laps - 1, start,
+                    key=f"{name}_stop_{race_laps}_{stops}_{number}"))
+    return tyres, stop_laps
 
 
 st.html(look.STYLE)
@@ -70,9 +121,9 @@ if table.empty:
 best = table.iloc[0]
 best_tyres = best["tyres"].split(" - ")
 
-plan_tab, duel_tab, game_tab, radio_tab, luck_tab = st.tabs(
-    ["📋 The best plan", "⚔️ Undercut or overcut", "🎮 Beat the computer", "🚨 Safety car!",
-     "🎲 2,000 races"])
+plan_tab, teams_tab, duel_tab, game_tab, radio_tab, luck_tab = st.tabs(
+    ["📋 The best plan", "🏆 You against the teams", "⚔️ Undercut or overcut",
+     "🎮 Beat the computer", "🚨 Safety car!", "🎲 2,000 races"])
 
 # ---------- 1. The best plan ----------
 
@@ -126,18 +177,7 @@ with duel_tab:
 
 with game_tab:
     st.write("Make your own plan. Can you get as close as possible to the computer?")
-    stops = st.radio("Pit stops", [1, 2, 3], horizontal=True, key="stops")
-    columns = st.columns(stops + 1)
-    tyres, stop_laps = [], []
-    for number, column in enumerate(columns):
-        with column:
-            tyres.append(st.selectbox(f"Tyre {number + 1}", DRY,
-                                      index=min(number + 1, 2), key=f"tyre_{number}"))
-            if number < stops:
-                start = max(circuit.race_laps * (number + 1) // (stops + 1) - 6, number + 1)
-                stop_laps.append(st.number_input(f"Stop {number + 1} on lap", 1,
-                                                 circuit.race_laps - 1, start,
-                                                 key=f"stop_{here}_{stops}_{number}"))
+    tyres, stop_laps = choose_plan(circuit.race_laps, "mine")
     problem = check_plan(circuit, tyres, stop_laps)
     if problem:
         st.warning(problem)
@@ -188,6 +228,117 @@ with luck_tab:
         "wins": "Wins (%)", "usually_behind": "Average seconds behind the winner",
         "bad_day": "Seconds behind on a bad day (worst 1 in 10)"})
     st.dataframe(shown.round(1), width="stretch")
+
+# ---------- 6. You against the teams ----------
+
+
+def random_race(labels: list[str]) -> None:
+    st.session_state["old_race"] = random.choice(labels)
+
+
+def show_result(replay, plans, label: str, game: dict) -> None:
+    """The big moment: you, the computer and the real drivers in one list."""
+    drivers = all_drivers(replay, plans)
+    mine = seconds_lost(replay, game["tyres"], game["stop_laps"])
+    machine_tyres, machine_stops = computer_drives(replay)
+    machine = seconds_lost(replay, machine_tyres, machine_stops)
+    beaten = int((drivers["seconds"] > mine).sum())
+    against = f"{abs(machine - mine):.1f} seconds " + ("faster" if mine < machine else "slower")
+    scores = st.session_state.setdefault("scores", {})
+    scores.setdefault(label, {"You beat": f"{beaten} of {len(drivers)} drivers",
+                              "Against the computer": against})
+
+    place = 1 + len(drivers) - beaten
+    words = f"Your strategy is number {place} of {len(drivers) + 1}"
+    if beaten >= len(drivers) * 0.75:
+        st.success(f"## 🏆 {words}!\nYou beat {beaten} of the {len(drivers)} real strategies.")
+    elif beaten >= len(drivers) * 0.4:
+        st.info(f"## 👍 {words}\nYou beat {beaten} of the {len(drivers)} real strategies.")
+    else:
+        st.warning(f"## 🔧 {words}\nYou beat {beaten} of the {len(drivers)} real strategies.")
+    st.write(f"You were **{against}** than the computer.")
+
+    podium = drivers[drivers["finish_position"] <= 3].sort_values("finish_position")
+    rows = [("You", game["tyres"], game["stop_laps"], mine),
+            ("Computer", machine_tyres, machine_stops, machine)]
+    rows += [(f"P{driver.finish_position:.0f} {nice_name(driver.driver_id)}", driver.tyres,
+              driver.stop_laps, driver.seconds) for driver in podium.itertuples()]
+    top = drivers.iloc[0]
+    rows.append((f"Best strategy: {nice_name(top['driver_id'])}", top["tyres"], top["stop_laps"],
+                 top["seconds"]))
+    fastest = min(row[3] for row in rows)
+    shown = pd.DataFrame([{"name": f"{name}  +{lost - fastest:.1f} s",
+                           "tyres": " - ".join(tyres), "stop_laps": stops}
+                          for name, tyres, stops, lost in rows])
+    st.altair_chart(draw_stints(stints(shown, replay.real.race_laps), replay.real.race_laps),
+                    width="stretch")
+    out = sorted(replay.safety_laps)
+    st.write("🚨 Slow laps behind a safety car: " + (", ".join(map(str, out)) if out else "none"))
+    st.caption("How to read it: +5.0 s = this strategy loses 5 seconds against the best one here, "
+               "if everybody drives the same car. P1, P2 and P3 are the real podium. A fast car can "
+               "win with a slow strategy, so the winner is not always on top.")
+
+
+with teams_tab:
+    try:
+        old_laps, old_plans, races = open_old_races()
+        labels = races.index.tolist()
+    except FileNotFoundError:
+        labels = []
+    if not labels:
+        st.info("There are no old races to replay yet.")
+    else:
+        st.write("Go back in time! Choose an old race and make your strategy, **before** you know "
+                 "what happened. Then see if you beat the real teams. (The boxes on the left "
+                 "do not change this tab.)")
+        one, two = st.columns([3, 1], vertical_alignment="bottom")
+        label = one.selectbox("Old race", labels, key="old_race")
+        two.button("🎲 Surprise me", on_click=random_race, args=[labels], width="stretch")
+        race = races.loc[label]
+        replay = make_replay(old_laps, race, *learn_before(int(race["season"])))
+        game = st.session_state.get("game", {})
+        if game.get("race") != label:
+            game = st.session_state["game"] = {"race": label, "stage": "plan"}
+
+        if game["stage"] == "plan":
+            st.html(look.cards(look.card("Before the race", "This is all that you know", {
+                "Laps": f"{replay.before.race_laps}",
+                "A pit stop costs about": f"{replay.before.stop_cost:.1f} s",
+                "10 laps old tyres are slower by": f"{replay.before.wear * 10:.2f} s per lap",
+                "Tyres that teams used here": ", ".join(replay.before.options),
+            }, "red")))
+            tyres, stop_laps = choose_plan(replay.before.race_laps, "old")
+            problem = check_plan(replay.before, tyres, stop_laps)
+            if problem:
+                st.warning(problem)
+            if st.button("🚦 Start the race", type="primary", disabled=bool(problem)):
+                question = next_question(replay, tyres, stop_laps)
+                game.update(tyres=tyres, stop_laps=stop_laps, question=question,
+                            stage="question" if question else "done")
+                st.rerun()
+        elif game["stage"] == "question":
+            lap, changed = game["question"]
+            planned = next(stop for stop in game["stop_laps"] if stop > lap)
+            st.error(f"## 🚨 Lap {lap}: a safety car!\nYour next stop is planned on lap "
+                     f"{planned}. A stop now is about {replay.luck.saved:.1f} seconds cheaper.")
+            now, wait = st.columns(2)
+            if now.button("📻 Box now!", type="primary", width="stretch"):
+                game.update(stop_laps=changed, stage="done")
+                st.rerun()
+            if wait.button("Stay out", width="stretch"):
+                game.update(stage="done")
+                st.rerun()
+        else:
+            here = old_plans[(old_plans["season"] == race["season"])
+                             & (old_plans["round"] == race["round"])]
+            show_result(replay, here, label, game)
+            if st.button("Play this race again"):
+                game["stage"] = "plan"
+                st.rerun()
+        if st.session_state.get("scores"):
+            st.subheader("Your season")
+            st.dataframe(pd.DataFrame(st.session_state["scores"]).T, width="stretch")
+            st.caption("Only your first try of every race counts. After that you know the answer!")
 
 st.divider()
 st.caption("Learned from the dry races of 2021 to 2025. Not included: rain and traffic.")
