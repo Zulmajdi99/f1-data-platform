@@ -172,10 +172,12 @@ def drive(circuit: Circuit, plan: Plan, luck: Luck, safety_car: np.ndarray, wear
 
 
 def play(known: Knowledge, luck: Luck, circuit_id: str, race_laps: int | None = None,
-         races: int = 5000, strategies: int = 6, seed: int = 7) -> pd.DataFrame:
-    """One row per race that we drove, one column per strategy: the seconds lost."""
+         races: int = 5000, strategies: int = 6, seed: int = 7,
+         circuit: Circuit | None = None) -> pd.DataFrame:
+    """One row per race that we drove, one column per strategy: the seconds lost.
+    Give your own circuit for a "what if", for example with a faster pit stop."""
     rng = np.random.default_rng(seed)
-    circuit = known.circuit(circuit_id, race_laps)
+    circuit = circuit or known.circuit(circuit_id, race_laps)
     safety_car = draw_safety_cars(circuit_id, circuit.race_laps, luck, races, rng)
     wear = np.maximum(rng.normal(circuit.wear, luck.wear_spread, races), 0)
     stop_luck = rng.choice(luck.stop_spread, size=(races, 3))

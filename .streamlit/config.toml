@@ -1,0 +1,14 @@
+# Settings for the browser page. No secrets in here.
+[server]
+address = "localhost"           # only this laptop can open the page
+showEmailPrompt = false
+
+[browser]
+gatherUsageStats = false        # do not send usage data to Streamlit
+
+[client]
+toolbarMode = "viewer"          # no Deploy button: this page stays on your laptop
+
+[theme]
+base = "dark"
+primaryColor = "#e5484d"

@@ -1,0 +1,118 @@
+"""Tests for the browser page: first the thinking, then the page itself without a browser."""
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+import pytest
+import streamlit as st
+from streamlit.testing.v1 import AppTest
+from test_luck import make_luck
+from test_pit_stops import make_laps
+from test_strategy import make_circuit
+
+from f1platform import laps as laps_module
+from f1platform import pit_wall, strategy
+
+PAGE = Path(__file__).parents[1] / "app" / "pit_wall_page.py"
+
+
+def test_every_race_gets_its_newest_name():
+    laps = pd.DataFrame({"season": [2024, 2025], "round": [1, 1], "circuit_id": ["x", "x"],
+                         "race_name": ["Old Grand Prix", "New Grand Prix"]})
+    assert pit_wall.circuit_names(laps) == {"x": "New Grand Prix (x)"}
+
+
+@pytest.mark.parametrize(("tyres", "stops", "words"), [
+    (["HARD", "HARD"], [15], "two different"),
+    (["SOFT", "HARD", "HARD"], [20, 10], "after the one before"),
+    (["SOFT", "HARD"], [25], "too long"),
+    (["SOFT", "HARD"], [10], None),
+])
+def test_a_plan_must_follow_the_rules(tyres, stops, words):
+    problem = pit_wall.check_plan(make_circuit(), tyres, stops)
+    assert problem is None if words is None else words in problem
+
+
+def test_nobody_beats_the_computer():
+    circuit = make_circuit(wear=0.1)
+    table = strategy.all_strategies(circuit)
+    second = table.iloc[1]
+    assert pit_wall.against_the_computer(
+        circuit, second["tyres"].split(" - "), second["stop_laps"]
+    ) == pytest.approx(second["slower_by"])
+    assert min(pit_wall.against_the_computer(circuit, ["MEDIUM", "HARD"], [lap])
+               for lap in range(5, 24)) >= -1e-9
+
+
+def test_the_radio_calls():
+    circuit, tyres = make_circuit(wear=0.1), ["MEDIUM", "HARD"]
+    planned = strategy.one_stop_curve(circuit, *tyres).idxmin()
+    calm, _ = pit_wall.radio_call(circuit, make_luck(), tyres, planned - 2, False)
+    call, win = pit_wall.radio_call(circuit, make_luck(), tyres, planned - 2, True)
+    assert (calm, call) == ("stay out", "box")
+    assert 0 < win < 5
+    assert pit_wall.radio_call(circuit, make_luck(), tyres, planned, False)[0] == "box"
+    assert pit_wall.radio_call(circuit, make_luck(), tyres, 24, False)[0] == "last chance"
+    assert pit_wall.radio_call(circuit, make_luck(), tyres, 28, False)[0] == "too late"
+
+
+def test_the_stints_fill_the_whole_race():
+    plans = pd.DataFrame({"name": ["a"], "tyres": ["SOFT - HARD"], "stop_laps": [[10]]})
+    table = pit_wall.stints(plans, 30)
+    assert table["laps"].tolist() == [10, 20]
+    assert table["text"].tolist() == ["S 10", "H 20"]
+
+
+@pytest.fixture(autouse=True)
+def forget():
+    """The page remembers what it learned. Every test starts with an empty memory."""
+    st.cache_resource.clear()
+
+
+@pytest.fixture
+def page(monkeypatch):
+    laps = make_laps(safety_car=(5, 6, 30))
+    # give the small races long stints on both tyres, so that there is something to choose
+    monkeypatch.setattr(laps_module, "read_laps", lambda: laps)
+    tyres = strategy.tyre_strength(laps).assign(start=[-0.3, 0.0, 0.2], wear=[1.3, 1.0, 0.8],
+                                                longest=[0.5, 0.7, 0.8])
+    monkeypatch.setattr(strategy, "tyre_strength", lambda laps: tyres)
+    return AppTest.from_file(str(PAGE), default_timeout=60).run()
+
+
+def test_the_page_works(page):
+    assert not page.exception
+    assert page.metric[0].value == "1"
+    assert len(page.tabs) == 4
+    page.radio(key="stops").set_value(2).run()
+    assert not page.exception
+    page.slider(key="cost_test").set_value(12.0).run()
+    page.radio(key="stops").set_value(1).run()
+    page.toggle(key="show_computer").set_value(True).run()
+    page.toggle(key="safety_car").set_value(True).run()
+    assert not page.exception
+
+
+def test_the_button_brings_the_real_values_back(page):
+    real = page.slider(key="cost_test").value
+    assert page.button(key="reset").disabled
+    page.slider(key="cost_test").set_value(12.0).run()
+    page.slider(key="wear_test").set_value(150).run()
+    page.button(key="reset").click().run()
+    assert page.slider(key="cost_test").value == real
+    assert page.slider(key="wear_test").value == 100
+
+
+def test_without_the_lap_table_the_page_explains_what_to_do(monkeypatch):
+    def missing():
+        raise FileNotFoundError
+    monkeypatch.setattr(laps_module, "read_laps", missing)
+    page = AppTest.from_file(str(PAGE), default_timeout=60).run()
+    assert "python -m f1platform features" in page.error[0].value
+
+
+def test_the_pictures_can_be_made():
+    plans = pd.DataFrame({"name": ["a"], "tyres": ["SOFT - HARD"], "stop_laps": [[10]]})
+    assert pit_wall.draw_stints(pit_wall.stints(plans, 30), 30).to_dict()["layer"]
+    assert pit_wall.draw_wins(pd.Series({"a": 60.0, "b": 40.0})).to_dict()["layer"]
+    assert np.isfinite(pit_wall.plan_seconds(make_circuit(), ["SOFT", "HARD"], [10]))
