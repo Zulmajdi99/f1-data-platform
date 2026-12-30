@@ -8,7 +8,7 @@ from dataclasses import replace
 import pandas as pd
 import streamlit as st
 
-from f1platform import engineer, look
+from f1platform import engineer, look, tracks
 from f1platform.duels import chance_curve, compare_moves, find_pairs, learn_duels
 from f1platform.features import read_pre_race
 from f1platform.laps import DRY, read_laps
@@ -71,6 +71,41 @@ def learn_before(season: int):
     return learn(past), learn_luck(past)
 
 
+@st.cache_resource(show_spinner=False)
+def open_tracks(names: dict):
+    return tracks.read_tracks(names)
+
+
+def show_track(here: str, names: dict) -> None:
+    """The map of this track, its family, and the tracks that are most like it."""
+    try:
+        table, points = open_tracks(names)
+    except FileNotFoundError:
+        st.info("The track maps are not there yet. Run this first: python -m f1platform tracks")
+        return
+    if here not in table.index:
+        st.info("OpenF1 has no fast lap of this track (2023 to 2025).")
+    else:
+        track = table.loc[here]
+        left, right = st.columns([3, 2])
+        left.altair_chart(tracks.draw_map(points[points["circuit_id"] == here]))
+        with right:
+            st.metric("Family", track["family"])
+            st.metric("Top speed", f"{track['top_speed']:.0f} km/h")
+            st.metric("Full throttle", f"{track['full_throttle']:.0f}% of the lap")
+            st.metric("Hard brakings", f"{track['hard_braking']:.0f} per lap")
+            alike = [names.get(one, one) for one in tracks.look_alikes(table, here)]
+            st.write("**Most like this track:** " + ", ".join(alike))
+        st.caption("One fast qualifying lap, seen from above. Blue = fast, red = medium, "
+                   "yellow = slow. Hold the mouse on the track to see the speed.")
+    st.subheader("The three track families")
+    st.altair_chart(tracks.draw_families(table, here), width="stretch")
+    st.caption("How to read it: every dot is a track. More to the right = more fast corners. "
+               "Higher = more hard brakings. The ring is your track. The computer also used full "
+               "throttle and slow corners, so colours can overlap here. The family does not tell "
+               "you how fast the tyres wear: we tested that, and found no clear link.")
+
+
 def choose_plan(race_laps: int, name: str) -> tuple[list[str], list[int]]:
     """The boxes to make your own strategy. name keeps the boxes of two tabs apart."""
     stops = st.radio("Pit stops", [1, 2, 3], horizontal=True, key=f"{name}_stops")
@@ -114,7 +149,8 @@ with st.sidebar:
     race_laps = st.slider("Laps in the race", 20, 90, key=f"laps_{here}")
     start_tyre = st.selectbox("Start on", ["Any tyre", *DRY], key=f"start_{here}")
     st.button("↺ Back to the real values", on_click=st.session_state.update, args=[usual],
-              disabled=(stop_cost, wear, race_laps, start_tyre) == tuple(usual.values()), key="reset", width="stretch")
+              disabled=(stop_cost, wear, race_laps, start_tyre) == tuple(usual.values()),
+              key="reset", width="stretch")
 
 circuit = engineer.other_length(
     replace(real, stop_cost=stop_cost, wear=real.wear * wear / 100), race_laps)
@@ -130,8 +166,8 @@ if table.empty:
 best = table.iloc[0]
 best_tyres = best["tyres"].split(" - ")
 
-plan_tab, engineer_tab, teams_tab, duel_tab, game_tab, radio_tab, luck_tab = st.tabs(
-    ["📋 Best plan", "🔧 Engineer", "🏆 Against the teams", "⚔️ Undercut",
+plan_tab, track_tab, engineer_tab, teams_tab, duel_tab, game_tab, radio_tab, luck_tab = st.tabs(
+    ["📋 Best plan", "🗺️ Track", "🔧 Engineer", "🏆 Against the teams", "⚔️ Undercut",
      "🎮 Beat the computer", "🚨 Safety car!", "🎲 2,000 races"])
 
 # ---------- 1. The best plan ----------
@@ -151,6 +187,11 @@ with plan_tab:
                "tyres, and the number is how many laps they drive. +7.1 s = 7.1 seconds slower "
                "than the best plan, in a race without safety cars. The pit window shows on which "
                "laps the stop costs less than 2 seconds extra.")
+
+# ---------- The track ----------
+
+with track_tab:
+    show_track(here, names)
 
 # ---------- The engineer's corner ----------
 

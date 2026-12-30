@@ -10,7 +10,7 @@ from test_luck import make_luck
 from test_pit_stops import make_laps
 from test_strategy import make_circuit
 
-from f1platform import features, pit_wall, strategy
+from f1platform import features, pit_wall, strategy, tracks
 from f1platform import laps as laps_module
 
 PAGE = Path(__file__).parents[1] / "app" / "pit_wall_page.py"
@@ -74,7 +74,7 @@ def no_results():
 
 
 @pytest.fixture
-def page(monkeypatch):
+def page(monkeypatch, tmp_path):
     laps = make_laps(safety_car=(5, 6, 30))
     # give the small races long stints on both tyres, so that there is something to choose
     monkeypatch.setattr(laps_module, "read_laps", lambda: laps)
@@ -82,6 +82,7 @@ def page(monkeypatch):
                                                 longest=[0.5, 0.7, 0.8])
     monkeypatch.setattr(strategy, "tyre_strength", lambda laps: tyres)
     monkeypatch.setattr(features, "read_pre_race", no_results)
+    monkeypatch.setattr(tracks, "TRACK_LAPS_PATH", tmp_path / "track_laps.parquet")
     return AppTest.from_file(str(PAGE), default_timeout=60).run()
 
 
@@ -114,7 +115,7 @@ def test_the_safety_car_asks_a_question(page):
 def test_the_page_works(page):
     assert not page.exception
     assert page.metric[0].value == "1"
-    assert len(page.tabs) == 7
+    assert len(page.tabs) == 8
     page.radio(key="mine_stops").set_value(2).run()
     assert not page.exception
     page.slider(key="cost_test").set_value(12.0).run()
@@ -133,6 +134,22 @@ def test_the_button_brings_the_real_values_back(page):
     page.button(key="reset").click().run()
     assert page.slider(key="cost_test").value == real
     assert page.slider(key="wear_test").value == 100
+
+
+def test_the_track_tab(page):
+    assert any("python -m f1platform tracks" in box.value for box in page.info)
+    parts = []
+    for number, name in enumerate(["test", "b", "c", "d"]):     # four small made-up tracks
+        clock = np.arange(0, 60, 0.25)
+        parts.append(pd.DataFrame({
+            "circuit_id": name, "x": np.cos(clock), "y": np.sin(clock),
+            "speed_kph": 100.0 + 60 * number, "throttle_pct": np.where(clock < 20 * number, 100, 0),
+            "braking": False, "corner_g": 2.0}))
+    pd.concat(parts).to_parquet(tracks.TRACK_LAPS_PATH)
+    page.run()
+    assert not page.exception
+    assert any(metric.label == "Family" for metric in page.metric)
+    assert not any("python -m f1platform tracks" in box.value for box in page.info)
 
 
 def test_more_what_if(page):

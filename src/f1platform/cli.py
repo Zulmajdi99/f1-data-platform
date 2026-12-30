@@ -18,6 +18,7 @@ Examples:
     python -m f1platform alert --test
     python -m f1platform report
     python -m f1platform features
+    python -m f1platform tracks
 """
 import argparse
 
@@ -48,6 +49,7 @@ from f1platform.silver_openf1 import build_openf1_race, build_openf1_year
 from f1platform.sources import timing_source
 from f1platform.strange import find_strange, race_numbers
 from f1platform.telemetry import build_telemetry, land_telemetry
+from f1platform.tracks import download_fast_laps, read_races, save_track_laps
 from f1platform.warehouse import check_warehouse, load_warehouse
 
 
@@ -122,6 +124,7 @@ def build_parser() -> argparse.ArgumentParser:
     subparsers.add_parser("report", help="Make the health report, a web page")
 
     subparsers.add_parser("features", help="Build the tables that the machine learning models learn from")
+    subparsers.add_parser("tracks", help="Download one fast lap per track, for the track families")
 
     return parser
 
@@ -469,6 +472,19 @@ def run_features(args: argparse.Namespace) -> int:
     return 0
 
 
+def run_tracks(args: argparse.Namespace) -> int:
+    """One fast qualifying lap per track. Downloads only what is not in bronze yet."""
+    try:
+        races = read_races()
+    except FileNotFoundError:
+        report_problem("\nThe lap table is missing. Run this first: python -m f1platform features")
+        return 1
+    track_laps = download_fast_laps(make_openf1_client(), races)
+    path = save_track_laps(track_laps)
+    print(f"\n{track_laps['circuit_id'].nunique()} tracks saved -> {path}")
+    return 0
+
+
 # command name -> the function that runs it
 COMMANDS = {
     "jolpica": run_jolpica,
@@ -486,6 +502,7 @@ COMMANDS = {
     "alert": run_alert,
     "report": run_report,
     "features": run_features,
+    "tracks": run_tracks,
 }
 
 
