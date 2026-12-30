@@ -1,0 +1,10 @@
+# Only for the online page (Streamlit Community Cloud). Your laptop uses pyproject.toml.
+# The page needs no database, no Airflow and no deep learning, so this list is short.
+streamlit==1.69.0
+pandas==3.1.2
+pyarrow==26.0.1
+scikit-learn==1.9.1
+pydantic-settings==2.16.4
+SQLAlchemy==2.1.10
+xgboost-cpu==3.2.0
+requests==2.34.2
