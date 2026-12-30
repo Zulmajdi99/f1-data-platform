@@ -6,10 +6,17 @@ An end-to-end Formula 1 data platform, built step by step. It downloads race dat
 public sources, keeps every raw response, checks the quality, and turns it into clean tables that
 can be queried with SQL. The clean tables are loaded into a PostgreSQL star schema. Airflow runs
 the whole pipeline every week during the F1 season, every run is written in a logbook, and a
-failure sends an email. Machine learning models then predict the race from what is known before the
-start.
+failure sends an email. Machine learning models predict the race, and a strategy simulator finds
+the best pit stops.
 
-![The health report: every race of 2021-2026 as a green or yellow square](docs/health_report.png)
+## 🏁 [Try it live: the pit wall](https://dee-pit-wall.streamlit.app/)
+
+Choose a Grand Prix, change the rules of the race, and try to beat the strategies of the real teams.
+Nothing to install. If the page is asleep, one click wakes it up.
+
+[![The pit wall: the map of Monza, coloured by speed](docs/pit_wall.png)](https://dee-pit-wall.streamlit.app/)
+
+*Work in progress: see the [roadmap](#roadmap).*
 
 ## How it works
 
@@ -66,6 +73,8 @@ Telemetry stays in Parquet, because it is too large to be worth copying.
 `log_run` has one row per command and `log_check` has one row per check. The logbook only watches:
 if PostgreSQL is off, the download still works.
 
+![The health report: every race of 2021-2026 as a green or yellow square](docs/health_report.png)
+
 ## Machine learning
 
 ### Part 1: the pre-race prediction
@@ -114,12 +123,38 @@ regression was chosen for the finishing place.
 Make the feature table with `python -m f1platform features`. Experiments are logged with MLflow in
 `data/mlflow`, and SHAP values explain single predictions.
 
+### Part 2: the AI race engineer
+
+What happens during the race: how fast do tyres wear, how fast is the next lap, and when should you
+stop? Every season is predicted with earlier seasons only. All numbers below are practice exams on
+2023-2025, unless the table says otherwise. The final exam on 2026 is still closed.
+
+| Question | Simple guess | Best model | Better? |
+|---|---|---|---|
+| Tyre wear of a race (seconds per lap off) | 0.223 | **0.180**, a blend of this circuit and all circuits | Probably |
+| Time of the next lap (seconds off) | 0.368 | **0.331** with XGBoost, 0.330 with an LSTM | Yes, but the LSTM is not better than XGBoost |
+| Number of pit stops (stops off) | 0.49, copy the last races here | 0.48, the simulator | No, a draw |
+| Will the undercut work? (miss, 2024-2025) | 0.241 | **0.199** | Yes |
+| Will the overcut work? (miss, 2024-2025) | 0.109 | 0.103 | About a draw |
+
+"Miss" is the Brier score: 0 is perfect, lower is better.
+
+The simulator adds up tyre wear and pit stops for every possible strategy, and then drives the race
+2,000 times with safety cars and bad luck drawn from real races. In a replay of 66 old races, its
+strategies would have beaten 79% of the real ones. That is on an empty track: traffic and overtaking
+are not in the model, and one of its settings was chosen on these same races, so the real number
+is probably lower.
+
+**Track families.** K-means puts 24 tracks in three families, from the telemetry of one fast lap per
+track. The families look right, but they do not explain tyre wear: neither fast corners nor hard
+braking has a clear link with it.
+
 ### What a model may know
 
 | Model | Knows everything until | Status |
 |---|---|---|
 | Podium and finishing place | Just before the start | Done |
-| Tyre wear, lap times and strategy | The end of the current lap | Planned |
+| Tyre wear, lap times and strategy | The end of the current lap | Built, final exam to do |
 | Championship simulator | The last finished race | Planned |
 
 ## What is in the lake
@@ -130,7 +165,7 @@ Make the feature table with `python -m f1platform features`. Experiments are log
 | Jolpica-F1 (filled gaps) | Laps and pit stops that OpenF1 does not have | 7 races of 2023 and 2025 |
 | [OpenF1](https://openf1.org) | Laps, tyre stints, pit stops, weather, race control, results | 2023-2026 |
 | [FastF1](https://github.com/theOehrly/Fast-F1) | Laps, tyre stints, pit stops, weather, race control | 2021-2022 |
-| OpenF1 telemetry | Speed, throttle, brake, gear, RPM, DRS (about 4 readings per second) | Chosen races only |
+| OpenF1 telemetry | Speed, throttle, brake, gear, RPM, DRS (about 4 readings per second) | Chosen races, and one fast lap of 24 tracks |
 
 ## Quick start
 
@@ -141,7 +176,7 @@ git clone https://github.com/Zulmajdi99/f1-data-platform.git
 cd f1-data-platform
 python -m venv .venv
 .venv\Scripts\activate
-python -m pip install -e ".[dev,ml]"
+python -m pip install -e ".[dev,ml,app]"
 ```
 
 On Mac or Linux, activate with `source .venv/bin/activate` instead.
@@ -209,6 +244,20 @@ python -m f1platform report
 This writes `data/reports/health.html`. The page shows what failed and is not repaired yet, every
 race as a green or yellow square, the size of the warehouse and the newest runs.
 
+### The pit wall page
+
+Needs the warehouse, because the page reads the feature tables:
+
+```
+python -m f1platform features
+python -m f1platform tracks
+python -m streamlit run app/pit_wall_page.py
+```
+
+The online version starts from `online/streamlit_app.py` and reads a small copy of the tables in
+`online/tables`. Make a new copy with `python online/make_tables.py`. After a push, the online page
+updates itself.
+
 ### Run it every week with Airflow
 
 Needs [Docker Desktop](https://docs.docker.com/desktop/), the warehouse above and the `.env` file.
@@ -269,9 +318,9 @@ python -m pytest
 ruff check .
 ```
 
-The tests never use the internet and never send an email. GitHub Actions runs them on every push. There it also starts a
-PostgreSQL server for the warehouse tests, and it builds the Airflow image to test the DAGs. Both
-are skipped on a laptop.
+More than 400 tests. They never use the internet and never send an email. GitHub Actions runs them
+on every push. There it also starts a PostgreSQL server for the warehouse tests, and it builds the
+Airflow image to test the DAGs. Both are skipped on a laptop.
 
 ## Lessons from the real data
 
@@ -285,6 +334,9 @@ are skipped on a laptop.
 - Disqualified drivers have 0 official laps, but their laps were timed.
 - The grid is very hard to beat: ten clues and four kinds of models improved the podium picks by at
   most 4 of 210 in practice, and by none in the final exam.
+- Old tyres look fast if you only compare lap times, because the car gets lighter as it burns fuel.
+  Comparing cars on the same lap shows the real wear.
+- An LSTM is not better than XGBoost at forecasting the next lap, so the simple model stays.
 - Telemetry has sensor glitches such as 104% throttle. They become empty values.
 
 ## Roadmap
@@ -297,8 +349,19 @@ are skipped on a laptop.
 - [x] Phase 5: weekly runs with Airflow in Docker, with retries and tested DAGs
 - [x] Phase 6: logbook, warnings for strange data, filled gaps, email alerts and a health report
 - [x] Phase 7, part 1: pre-race prediction with scikit-learn, XGBoost, SHAP, MLflow and PyTorch
-- [ ] Phase 7, part 2: tyre wear, lap times, pit stops and a strategy simulator
+- [x] Phase 7, part 2: tyre wear, lap times, pit stops, a strategy simulator, track families and the
+  online pit wall
+- [ ] Phase 7, part 2: the final exam on 2026
 - [ ] Phase 7, part 3: championship simulator
-- [ ] Later: API, dashboard
+- [ ] Later: API, full dashboard
 
-This is an unofficial, personal learning project. It is not connected to Formula 1.
+## Credits
+
+The data comes from [OpenF1](https://openf1.org) and
+[Jolpica-F1](https://github.com/jolpica/jolpica-f1), both under
+[CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/). The tables in `online/tables`
+are changed and combined from them and have the same licence: non-commercial use only. The seasons
+2021 and 2022 were loaded with [FastF1](https://github.com/theOehrly/Fast-F1).
+
+This is an unofficial, personal learning project. It is not connected to Formula 1 or any team.
+F1-related trademarks belong to their owners.
