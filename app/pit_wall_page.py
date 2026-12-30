@@ -8,7 +8,7 @@ from dataclasses import replace
 import pandas as pd
 import streamlit as st
 
-from f1platform import look
+from f1platform import engineer, look
 from f1platform.duels import chance_curve, compare_moves, find_pairs, learn_duels
 from f1platform.features import read_pre_race
 from f1platform.laps import DRY, read_laps
@@ -104,33 +104,44 @@ with st.sidebar:
                         index=ids.index("monza") if "monza" in ids else 0)
     real = known.circuit(here)
     st.header("What if...")
-    usual = {f"cost_{here}": round(real.stop_cost, 1), f"wear_{here}": 100}
+    usual = {f"cost_{here}": round(real.stop_cost, 1), f"wear_{here}": 100,
+             f"laps_{here}": real.race_laps, f"start_{here}": "Any tyre"}
     for key, value in usual.items():
         st.session_state.setdefault(key, value)     # only the first time
     stop_cost = st.slider("A pit stop costs (seconds)", 10.0, 40.0, step=0.1, key=f"cost_{here}")
     wear = st.slider("The tyres wear (100% = as usual)", 50, 200, step=10, format="%d%%",
                      key=f"wear_{here}")
+    race_laps = st.slider("Laps in the race", 20, 90, key=f"laps_{here}")
+    start_tyre = st.selectbox("Start on", ["Any tyre", *DRY], key=f"start_{here}")
     st.button("↺ Back to the real values", on_click=st.session_state.update, args=[usual],
-              disabled=(stop_cost, wear) == tuple(usual.values()), key="reset", width="stretch")
+              disabled=(stop_cost, wear, race_laps, start_tyre) == tuple(usual.values()), key="reset", width="stretch")
 
-circuit = replace(real, stop_cost=stop_cost, wear=real.wear * wear / 100)
+circuit = engineer.other_length(
+    replace(real, stop_cost=stop_cost, wear=real.wear * wear / 100), race_laps)
+team_circuit = circuit              # only the tyres that teams really use here
+if start_tyre not in ("Any tyre", *circuit.options):        # but you may try another one
+    circuit = replace(circuit, options=[*circuit.options, start_tyre])
 table = all_strategies(circuit)
+if start_tyre != "Any tyre" and not table.empty:
+    table = engineer.start_on(table, circuit.race_laps, start_tyre)
 if table.empty:
-    st.warning("No sensible strategy for this race.")
+    st.warning("No sensible strategy for this race. Change something on the left.")
     st.stop()
 best = table.iloc[0]
 best_tyres = best["tyres"].split(" - ")
 
-plan_tab, teams_tab, duel_tab, game_tab, radio_tab, luck_tab = st.tabs(
-    ["📋 The best plan", "🏆 You against the teams", "⚔️ Undercut or overcut",
+plan_tab, engineer_tab, teams_tab, duel_tab, game_tab, radio_tab, luck_tab = st.tabs(
+    ["📋 Best plan", "🔧 Engineer", "🏆 Against the teams", "⚔️ Undercut",
      "🎮 Beat the computer", "🚨 Safety car!", "🎲 2,000 races"])
 
 # ---------- 1. The best plan ----------
 
 with plan_tab:
-    left, middle, right = st.columns(3)
+    windows = engineer.pit_windows(circuit, best_tyres, best["stop_laps"])
+    left, middle, window, right = st.columns(4)
     left.metric("Pit stops", int(best["stops"]))
     middle.metric("Stop on lap", " and ".join(map(str, best["stop_laps"])))
+    window.metric("Pit window", " and ".join(f"{first}-{last}" for first, last in windows))
     right.metric("Race", f"{circuit.race_laps} laps")
     top = table.head(5).copy()
     top["name"] = [f"{place}. +{slower:.1f} s" for place, slower in
@@ -138,7 +149,28 @@ with plan_tab:
     st.altair_chart(draw_stints(stints(top, circuit.race_laps), circuit.race_laps), width="stretch")
     st.caption("How to read it: every row is one strategy, the fastest on top. S, M and H are the "
                "tyres, and the number is how many laps they drive. +7.1 s = 7.1 seconds slower "
-               "than the best plan, in a race without safety cars.")
+               "than the best plan, in a race without safety cars. The pit window shows on which "
+               "laps the stop costs less than 2 seconds extra.")
+
+# ---------- The engineer's corner ----------
+
+with engineer_tab:
+    st.subheader("How fast is every tyre?")
+    st.altair_chart(engineer.draw_tyres(engineer.tyre_curves(circuit)), width="stretch")
+    facts = []
+    for soft, hard in [("SOFT", "MEDIUM"), ("MEDIUM", "HARD")]:
+        until = engineer.faster_until(circuit, soft, hard)
+        facts.append(f"{soft} is faster than {hard} for the first **{until} laps**."
+                     if until is not None else f"{soft} is never faster than {hard}.")
+    st.write(" ".join(facts))
+    st.caption("How to read it: lower = faster. 0 is a new MEDIUM. Every line goes up, because "
+               "tyres get slower with every lap. A line stops where teams almost never drive "
+               "longer. This is the wear that you see in the lap times.")
+    st.subheader("Which tracks eat the most tyres?")
+    st.altair_chart(engineer.draw_tracks(engineer.hungry_tracks(known, names), here),
+                    width="stretch")
+    st.caption("Red is the track that you chose. The sliders do not change this chart. It "
+               "measures the track and the tyres that Pirelli brought there together.")
 
 # ---------- 2. Undercut or overcut ----------
 
@@ -202,7 +234,7 @@ with radio_tab:
     st.write(f"Your plan is **{best['tyres']}**, and you are still on your first tyres "
              f"({best_tyres[0]}). The plan says: stop on lap {best['stop_laps'][0]}.")
     lap = st.slider("Lap now", 1, circuit.race_laps - 1, max(best["stop_laps"][0] - 4, 1),
-                    key=f"lap_{here}")
+                    key=f"lap_{here}_{circuit.race_laps}")
     safety_car = st.toggle("A safety car is out", key="safety_car")
     call, win = radio_call(circuit, luck, best_tyres, lap, safety_car)
     if call == "box":
@@ -215,15 +247,24 @@ with radio_tab:
         st.info("## 📻 Stay out!\nToo early: the next tyres cannot reach the finish.")
     else:
         st.warning("Too late: teams almost never drive these tyres for so long.")
+    says = engineer.radio_messages(circuit, luck, best_tyres, best["stop_laps"], lap, safety_car)
+    st.html(look.radio(says))
+    st.caption("These messages are simulated: simple rules that use the numbers of our simulator.")
 
 # ---------- 5. Luck ----------
 
 with luck_tab:
-    result = summary(play(known, luck, here, races=2000, circuit=circuit))
+    played = play(known, luck, here, races=2000, circuit=team_circuit)
+    result = summary(played)
     st.altair_chart(draw_wins(result["wins"].head(6)), width="stretch")
     st.caption("How to read it: we drive the race 2,000 times, with safety cars, tyre wear and pit "
                "stops drawn from real earlier races. A longer bar = wins more often. The chances "
                "are a bit too sure of themselves, so use them to compare, not to bet.")
+    st.subheader("How risky is every strategy?")
+    st.altair_chart(engineer.draw_risk(engineer.risk_table(played).head(6)), width="stretch")
+    st.caption("How to read it: the red dot is a usual day. The line goes from a good day (left) to "
+               "a bad day (right), and 8 of 10 races are on the line. A short line = a safe "
+               "strategy, a long line = a gamble. The starting tyre does not change this tab.")
     shown = result.head(6).rename(columns={
         "wins": "Wins (%)", "usually_behind": "Average seconds behind the winner",
         "bad_day": "Seconds behind on a bad day (worst 1 in 10)"})

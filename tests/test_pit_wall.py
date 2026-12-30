@@ -114,7 +114,7 @@ def test_the_safety_car_asks_a_question(page):
 def test_the_page_works(page):
     assert not page.exception
     assert page.metric[0].value == "1"
-    assert len(page.tabs) == 6
+    assert len(page.tabs) == 7
     page.radio(key="mine_stops").set_value(2).run()
     assert not page.exception
     page.slider(key="cost_test").set_value(12.0).run()
@@ -133,6 +133,18 @@ def test_the_button_brings_the_real_values_back(page):
     page.button(key="reset").click().run()
     assert page.slider(key="cost_test").value == real
     assert page.slider(key="wear_test").value == 100
+
+
+def test_more_what_if(page):
+    page.slider(key="laps_test").set_value(60).run()
+    assert page.metric[3].value == "60 laps"
+    page.selectbox(key="start_test").set_value("HARD").run()
+    assert not page.exception
+    assert "**HARD - " in str([text.value for text in page.markdown])
+    page.selectbox(key="start_test").set_value("SOFT").run()        # nobody uses SOFT here
+    assert not page.exception
+    page.slider(key="laps_test").set_value(20).run()
+    assert not page.exception
 
 
 def test_without_the_lap_table_the_page_explains_what_to_do(monkeypatch):

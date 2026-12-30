@@ -26,6 +26,8 @@ STYLE = """<style>
              border-top: 1px solid #23262e; padding: 8px 0; }
 .card .row span { color: #a5acb8; }
 .card .row b { font-size: 1.25rem; }
+.card .say { font-size: 1.1rem; padding: 6px 0 6px 12px; border-left: 3px solid #ff2d3d;
+             margin: 8px 0; }
 .meter { height: 8px; border-radius: 4px; background: #23262e; overflow: hidden; }
 .meter div { height: 100%; border-radius: 4px; }
 </style>"""
@@ -43,6 +45,13 @@ def card(name: str, what: str, rows: dict[str, str], colour: str, meter: float |
                "</div></div>")
     return (f'<div class="card {colour}"><div class="name">{escape(name)}</div>'
             f'<div class="what">{escape(what)}</div>{bar}{lines}</div>')
+
+
+def radio(says: list[str]) -> str:
+    """The messages of the engineer, like the team radio on television."""
+    lines = "".join(f'<div class="say">“{escape(text)}”</div>' for text in says)
+    return ('<div class="card silver"><div class="name">📻 Team radio</div>'
+            f'<div class="what">Your engineer (simulated)</div>{lines}</div>')
 
 
 def cards(*parts: str) -> str:
