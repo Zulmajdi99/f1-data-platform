@@ -49,7 +49,6 @@ from f1platform.silver_openf1 import build_openf1_race, build_openf1_year
 from f1platform.sources import timing_source
 from f1platform.strange import find_strange, race_numbers
 from f1platform.telemetry import build_telemetry, land_telemetry
-from f1platform.tracks import download_fast_laps, read_races, save_track_laps
 from f1platform.warehouse import check_warehouse, load_warehouse
 
 
@@ -474,13 +473,16 @@ def run_features(args: argparse.Namespace) -> int:
 
 def run_tracks(args: argparse.Namespace) -> int:
     """One fast qualifying lap per track. Downloads only what is not in bronze yet."""
+    # Loaded only here: Airflow's image has no scikit-learn and altair, and does not need them.
+    from f1platform import tracks
+
     try:
-        races = read_races()
+        races = tracks.read_races()
     except FileNotFoundError:
         report_problem("\nThe lap table is missing. Run this first: python -m f1platform features")
         return 1
-    track_laps = download_fast_laps(make_openf1_client(), races)
-    path = save_track_laps(track_laps)
+    track_laps = tracks.download_fast_laps(make_openf1_client(), races)
+    path = tracks.save_track_laps(track_laps)
     print(f"\n{track_laps['circuit_id'].nunique()} tracks saved -> {path}")
     return 0
 

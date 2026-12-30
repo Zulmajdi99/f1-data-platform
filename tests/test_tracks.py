@@ -1,5 +1,7 @@
 """Tests for the track families. The laps are made up, so we can check the sums ourselves."""
 import json
+import subprocess
+import sys
 from datetime import UTC, datetime, timedelta
 
 import numpy as np
@@ -166,6 +168,16 @@ def test_the_pictures_can_be_made():
 def test_the_command_says_what_is_missing(monkeypatch, capsys):
     def missing():
         raise FileNotFoundError
-    monkeypatch.setattr(cli, "read_races", missing)
+    monkeypatch.setattr(tracks, "read_races", missing)
     assert cli.main(["tracks"]) == 1
     assert "python -m f1platform features" in capsys.readouterr().out
+
+
+def test_the_other_commands_work_without_the_ml_packages():
+    """Airflow runs the commands in a small image without scikit-learn, altair and friends."""
+    code = ("import sys\n"
+            "for name in ['sklearn', 'altair', 'streamlit', 'xgboost', 'torch', 'mlflow']:\n"
+            "    sys.modules[name] = None\n"         # None = pretend it is not installed
+            "import f1platform.cli\n")
+    answer = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True)
+    assert answer.returncode == 0, answer.stderr
