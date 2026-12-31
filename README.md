@@ -127,7 +127,7 @@ Make the feature table with `python -m f1platform features`. Experiments are log
 
 What happens during the race: how fast do tyres wear, how fast is the next lap, and when should you
 stop? Every season is predicted with earlier seasons only. All numbers below are practice exams on
-2023-2025, unless the table says otherwise. The final exam on 2026 is still closed.
+2023-2025, unless the table says otherwise.
 
 | Question | Simple guess | Best model | Better? |
 |---|---|---|---|
@@ -142,19 +142,44 @@ stop? Every season is predicted with earlier seasons only. All numbers below are
 The simulator adds up tyre wear and pit stops for every possible strategy, and then drives the race
 2,000 times with safety cars and bad luck drawn from real races. In a replay of 66 old races, its
 strategies would have beaten 79% of the real ones. That is on an empty track: traffic and overtaking
-are not in the model, and one of its settings was chosen on these same races, so the real number
-is probably lower.
+are not in the model, and one of its settings was chosen on these same races. The final exam below
+shows the honest number.
 
 **Track families.** K-means puts 24 tracks in three families, from the telemetry of one fast lap per
 track. The families look right, but they do not explain tyre wear: neither fast corners nor hard
 braking has a clear link with it.
+
+**The final exam, 2026.** The questions, the models and the rule for passing were committed before
+the exam was opened. PASS means that the model is still better in at least 97.5% of 10,000 redrawn
+seasons.
+
+| Question | Miss of the simple guess | Miss of the model | Verdict |
+|---|---|---|---|
+| Time of the next lap (seconds) | 0.441 | **0.387** | **Pass** |
+| Will this driver stop within 3 laps? | 0.084 | **0.079** | **Pass** |
+| Cost of a pit stop (seconds) | 2.54 | 2.03 | Draw |
+| Tyre wear of a race (seconds per lap) | 0.268 | 0.270 | Draw |
+| Number of pit stops | 0.59 | 0.67 | Draw |
+| Will the undercut work? | 0.229 | 0.224 | Draw |
+| Will the overcut work? | 0.166 | 0.160 | Draw |
+
+![The seven questions of the final exam: two passes and five draws](docs/race_engineer_exam.png)
+
+- **The two models that watch the race itself passed.** The models that mostly lean on old seasons
+  could not beat a simple guess in a season with new cars.
+- **The simulator beat 57% of the real strategies** (range 33% to 79%), against 79% in practice.
+  That is not clearly better than the middle driver.
+- **Why:** tyres wore less than expected, 0.35 against 0.47 seconds per lap. So the simulator
+  planned too many stops, for example in Belgium and Singapore.
+- 20 of the 23 races could be used, because the other three had rain tyres. An early chart of tyre
+  wear had included 2026, but no setting was chosen with it.
 
 ### What a model may know
 
 | Model | Knows everything until | Status |
 |---|---|---|
 | Podium and finishing place | Just before the start | Done |
-| Tyre wear, lap times and strategy | The end of the current lap | Built, final exam to do |
+| Tyre wear, lap times and strategy | The end of the current lap | Done |
 | Championship simulator | The last finished race | Planned |
 
 ## What is in the lake
@@ -337,6 +362,8 @@ Airflow image to test the DAGs. Both are skipped on a laptop.
 - Old tyres look fast if you only compare lap times, because the car gets lighter as it burns fuel.
   Comparing cars on the same lap shows the real wear.
 - An LSTM is not better than XGBoost at forecasting the next lap, so the simple model stays.
+- A score from practice is too kind. The strategy simulator went from 79% in practice to 57% in a new
+  season.
 - Telemetry has sensor glitches such as 104% throttle. They become empty values.
 
 ## Roadmap
@@ -351,7 +378,7 @@ Airflow image to test the DAGs. Both are skipped on a laptop.
 - [x] Phase 7, part 1: pre-race prediction with scikit-learn, XGBoost, SHAP, MLflow and PyTorch
 - [x] Phase 7, part 2: tyre wear, lap times, pit stops, a strategy simulator, track families and the
   online pit wall
-- [ ] Phase 7, part 2: the final exam on 2026
+- [x] Phase 7, part 2: the final exam on 2026
 - [ ] Phase 7, part 3: championship simulator
 - [ ] Later: API, full dashboard
 
