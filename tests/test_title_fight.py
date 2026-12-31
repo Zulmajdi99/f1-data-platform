@@ -30,6 +30,13 @@ def test_the_points_add_up_after_every_round():
     assert order(table, 2) == ["b", "a"]
 
 
+def test_only_the_last_round():
+    points = make_points([{"a": (1, 25), "b": (2, 18)}, {"a": (3, 15), "b": (1, 25)}])
+    whole = title_fight.season_table(points)
+    last = title_fight.season_table(points, only_last=True)
+    pd.testing.assert_frame_equal(last, whole[whole["round"] == 2].reset_index(drop=True))
+
+
 def test_a_sprint_counts_for_the_points_but_not_for_the_wins():
     points = pd.concat([make_points([{"a": (1, 8), "b": (2, 7)}], event="sprint"),
                         make_points([{"a": (2, 18), "b": (1, 25)}])])

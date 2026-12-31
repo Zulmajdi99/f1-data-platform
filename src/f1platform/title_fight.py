@@ -25,10 +25,12 @@ def load_points(seasons=SEASONS, silver_root=None) -> pd.DataFrame:
     return points[["season", "round", "event", "driver_id", "constructor_id", "place", "points"]]
 
 
-def season_table(points: pd.DataFrame, who: str = "drivers") -> pd.DataFrame:
+def season_table(points: pd.DataFrame, who: str = "drivers",
+                 only_last: bool = False) -> pd.DataFrame:
     """The championship after every weekend of ONE season: total, rank, and gap to the leader.
 
-    Same points? Then the most Grand Prix wins decide, then the most second places, and so on."""
+    Same points? Then the most Grand Prix wins decide, then the most second places, and so on.
+    only_last is much faster: it gives only the table after the last round."""
     name = WHO[who]
     rounds = range(1, int(points["round"].max()) + 1)
     weekend = points.pivot_table(index="round", columns=name, values="points", aggfunc="sum")
@@ -38,7 +40,7 @@ def season_table(points: pd.DataFrame, who: str = "drivers") -> pd.DataFrame:
 
     races = points[points["event"] == "grand prix"]
     rows = []
-    for number in rounds:
+    for number in rounds[-1:] if only_last else rounds:
         until_now = races[races["round"] <= number]
         places = pd.crosstab(until_now[name], until_now["place"]).reindex(
             index=total.columns, columns=range(1, WORST_PLACE), fill_value=0)
