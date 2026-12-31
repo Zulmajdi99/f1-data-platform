@@ -219,21 +219,31 @@ def race_pace(laps: pd.DataFrame) -> pd.DataFrame:
     return clean.groupby([*RACE, "constructor_id", "driver_id"])["pace_pct"].median().reset_index()
 
 
-def rate_cars(pace: pd.DataFrame, ratings: Ratings) -> Ratings:
-    """The pace of a team, minus its drivers = the car. One row per team per season. The range only
-    holds the uncertainty about the drivers, not the luck of single races."""
+def middle_noise(values: pd.Series) -> float:
+    """How far the middle of a few races can be off by luck."""
+    jump = 1.4826 * (values - values.median()).abs().median()
+    return 1.25 * jump / np.sqrt(len(values))
+
+
+def rate_cars(pace: pd.DataFrame, ratings: Ratings, race_luck: bool = False) -> Ratings:
+    """The pace of a team, minus its drivers = the car. One row per team per season. The range
+    holds the uncertainty about the drivers, and with race_luck also the luck of the races."""
     usual = pace.groupby(["season", "constructor_id", "driver_id"])["pace_pct"].agg(
-        ["median", "size"]).reset_index()
+        ["median", "size", middle_noise]).reset_index()
     place = {key: i for i, key in enumerate(
         zip(ratings.table["driver_id"], ratings.table["season"], strict=True))}
     usual["place"] = [place.get(key, -1) for key in
                       zip(usual["driver_id"], usual["season"], strict=True)]
     usual = usual[usual["place"] >= 0]
 
+    dice = np.random.default_rng(2)
     rows, draws = [], []
     for (season, team), drivers in usual.groupby(["season", "constructor_id"]):
         rows.append({"season": season, "constructor_id": team})
         without_driver = drivers["median"].to_numpy() - ratings.draws[:, drivers["place"]]
+        if race_luck:
+            without_driver = without_driver + dice.normal(
+                0, drivers["middle_noise"].to_numpy(), without_driver.shape)
         draws.append(np.average(without_driver, axis=1, weights=drivers["size"]))
     table, worlds = pd.DataFrame(rows), np.array(draws).T
     for season in table["season"].unique():             # 0 = the average car of that season

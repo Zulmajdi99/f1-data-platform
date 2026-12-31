@@ -6,11 +6,12 @@ from pathlib import Path
 
 import pandas as pd
 
+from f1platform.driver_car import FOLDER
 from f1platform.features import read_pre_race
 from f1platform.laps import read_laps
 from f1platform.tracks import TRACK_LAPS_PATH
 
-FIRST_LOCKED_SEASON = 2026          # the page does not use it, so it stays at home
+FIRST_LOCKED_SEASON = 2026          # the strategy tabs do not use it, so these laps stay at home
 TABLES = Path(__file__).resolve().parent / "tables" / "features"
 
 
@@ -20,7 +21,9 @@ def make_tables(folder: Path = TABLES) -> dict[str, int]:
     results = read_pre_race()[["season", "round", "driver_id", "finish_position"]]
     tables = {"laps": laps[laps["season"] < FIRST_LOCKED_SEASON],
               "pre_race": results[results["season"] < FIRST_LOCKED_SEASON],
-              "track_laps": pd.read_parquet(TRACK_LAPS_PATH)}
+              "track_laps": pd.read_parquet(TRACK_LAPS_PATH),
+              "teammate_gaps": pd.read_parquet(FOLDER / "teammate_gaps.parquet"),     # with 2026
+              "team_pace": pd.read_parquet(FOLDER / "team_pace.parquet")}
     folder.mkdir(parents=True, exist_ok=True)
     sizes = {}
     for name, table in tables.items():

@@ -115,6 +115,18 @@ def test_the_car_is_the_pace_without_the_driver():
     assert spread[2021, "car"] > spread[2021, "driver"]
 
 
+def test_the_luck_of_the_races_makes_the_range_of_a_car_wider():
+    rated = ratings.rate_drivers(ratings.season_gaps(make_duels(), "gap"))
+    dice = np.random.default_rng(5)
+    pace = pd.DataFrame([{"season": 2022, "constructor_id": team, "driver_id": driver,
+                          "pace_pct": CARS[team] + TALENT[driver] + dice.normal(0, 0.5)}
+                         for team, pair in SEATS[2022].items() for driver in pair
+                         for _ in range(8)])
+    calm, luck = (ratings.rate_cars(pace, rated, race_luck=choice).table
+                  for choice in (False, True))
+    assert ((luck["high"] - luck["low"]) > (calm["high"] - calm["low"])).all()
+
+
 def test_race_pace_is_against_the_field_on_the_same_lap():
     laps = pd.DataFrame([{"season": 2024, "round": 1, "constructor_id": "red", "lap_number": lap,
                           "driver_id": driver, "lap_seconds": time - lap * 0.1, "label": "clean"}

@@ -8,7 +8,7 @@ from dataclasses import replace
 import pandas as pd
 import streamlit as st
 
-from f1platform import engineer, look, tracks
+from f1platform import driver_car, engineer, look, tracks
 from f1platform.duels import chance_curve, compare_moves, find_pairs, learn_duels
 from f1platform.features import read_pre_race
 from f1platform.laps import DRY, read_laps
@@ -34,7 +34,7 @@ from f1platform.replay import (
 )
 from f1platform.strategy import all_strategies, learn
 
-FIRST_LOCKED_SEASON = 2026      # the final exam of part 2 is still closed
+FIRST_LOCKED_SEASON = 2026      # the strategy tabs learned from 2021 to 2025, as in the exam
 
 st.set_page_config(page_title="F1 pit wall", page_icon="🏁", layout="wide")
 
@@ -117,6 +117,113 @@ def show_track(here: str, names: dict) -> None:
                    "than the number.")
 
 
+@st.cache_resource(show_spinner="Comparing teammates...")
+def open_ratings():
+    return driver_car.read_ratings()
+
+
+def choose_seat(column, title: str, drivers: list[str], teams: list[str], who: str, car: str,
+                season: int) -> tuple[str, str]:
+    """One driver and one car, both from A to Z. At first the driver sits in their own car."""
+    drivers = sorted(drivers, key=driver_car.driver_name)
+    teams = sorted(teams, key=lambda team: driver_car.team_name(team).lower())
+    with column:
+        st.markdown(f"**Choice {title}**")
+        driver = st.selectbox("Driver", drivers, index=drivers.index(who),
+                              format_func=driver_car.driver_name, key=f"driver_{title}_{season}")
+        team = st.selectbox("Car", teams, index=teams.index(car),
+                            format_func=driver_car.team_name, key=f"car_{title}_{season}")
+    return driver, team
+
+
+def show_driver_or_car() -> None:
+    """Swap the seats, and see the drivers without the car and the cars without the driver."""
+    try:
+        ratings = open_ratings()
+    except FileNotFoundError:
+        st.info("The driver tables are not there yet. Run this first: python -m f1platform drivers")
+        return
+    st.write("Teammates drive the same car, so the gap between them shows the **driver**. What is "
+             "left of the pace is the **car**. Put any driver in any car! (The boxes on the left "
+             "do not change this tab.)")
+    one, two = st.columns(2)
+    kind = one.radio("What do you want to see?", driver_car.KINDS, horizontal=True, key="kind")
+    data = ratings[kind]
+    seasons = sorted(data.cars.table["season"].unique(), reverse=True)
+    season = two.selectbox("Season", seasons, key="rating_season")
+    drivers = driver_car.seats(data, season)
+    cars = data.cars.table[data.cars.table["season"] == season].sort_values(
+        "rating", ascending=False)
+    teams = cars["constructor_id"].tolist()
+
+    st.subheader("Swap the seats")
+    # At the start: the best driver in their own car, against a driver of the best other car
+    top = drivers.iloc[0]
+    rival_car = next((team for team in teams if team != top["constructor_id"]), teams[0])
+    rivals = drivers.index[drivers["constructor_id"] == rival_car]
+    left, right = st.columns(2)
+    everyone = drivers["driver_id"].tolist()
+    rival = everyone[rivals[0]] if len(rivals) else everyone[0]
+    first = choose_seat(left, "A", everyone, teams, top["driver_id"], top["constructor_id"],
+                        season)
+    second = choose_seat(right, "B", everyone, teams, rival, rival_car, season)
+    result = driver_car.swap(data, season, first, second)
+    shown = []
+    for (driver, team), total, chance in [(first, result["first"], result["chance"]),
+                                          (second, result["second"], 1 - result["chance"])]:
+        car = f"in the {driver_car.team_name(team)}"
+        shown.append(look.card(driver_car.driver_name(driver), car, {
+            "The driver": f"{data.drivers.column(driver, season).mean():+.2f}%",
+            "The car": f"{cars.set_index('constructor_id')['rating'][team]:+.2f}%",
+            "Together": f"{total:+.2f}%",
+            "Chance to be the faster one": f"{chance:.0%}",
+        }, "red" if chance > 0.5 else "silver", chance))
+    st.html(look.cards(*shown))
+    faster, seconds = abs(result["gap"]), abs(result["gap"]) * 0.9
+    if first == second:
+        st.info("The same driver in the same car. Choose another driver or another car!")
+    else:
+        winner = first if result["gap"] > 0 else second
+        st.write(f"**{driver_car.driver_name(winner[0])}** in the "
+                 f"{driver_car.team_name(winner[1])} is faster by about **{faster:.2f}%**. "
+                 f"That is {seconds:.2f} seconds on a lap of 90 seconds.")
+        low, high = sorted([result["low"], result["high"]]
+                           if winner == first else [-result["high"], -result["low"]])
+        words = f"The range of this gap goes from {low:+.2f}% to {high:+.2f}%."
+        st.write(f"🤔 {words} It contains 0, so the model is **not sure**." if low <= 0
+                 else f"✅ {words} It stays above 0, so the model is **quite sure**.")
+    st.caption("How to read it: 0% is an average driver or an average car of this season, and higher "
+               "is faster. The model draws 4,000 possible worlds that fit the duels, and the chance "
+               "is the share of them in which this driver is faster over a whole season. It is "
+               "only as good as the model, and one single race has much more luck. We also do not "
+               "know how a driver gets used to a new car.")
+
+    st.subheader(f"The drivers of {season}, without the car")
+    drivers["name"] = drivers["driver_id"].map(driver_car.driver_name)
+    chosen = [driver_car.driver_name(first[0]), driver_car.driver_name(second[0])]
+    st.altair_chart(driver_car.draw_ratings(
+        drivers, chosen, "Faster than an average driver in the same car, in %"), width="stretch")
+    st.caption("How to read it: the dot is our estimate and the line is the range. If two lines "
+               "overlap a lot, we cannot say who is better. Red = the drivers that you chose. "
+               + ("We tested this by hiding duels: in qualifying the chain picked the faster "
+                  "teammate 14 of 21 times, so be careful with it." if kind == "Qualifying" else
+                  "We tested this by hiding duels: in the race the chain picked the faster "
+                  "teammate 17 of 19 times."))
+
+    st.subheader(f"The cars of {season}, without the driver")
+    cars = cars.assign(name=cars["constructor_id"].map(driver_car.team_name))
+    st.altair_chart(driver_car.draw_ratings(
+        cars, [driver_car.team_name(first[1]), driver_car.team_name(second[1])],
+        "Faster than an average car, in %"), width="stretch")
+
+    st.subheader("So: driver or car?")
+    times = driver_car.car_against_driver(data, season)
+    st.write(f"In {season}, the cars were **{times:.1f} times** as far apart as the drivers.")
+    st.altair_chart(driver_car.draw_spread(data), width="stretch")
+    st.caption("How to read it: a longer bar = bigger differences. All these drivers are among the "
+               "best in the world, so of course they are close together.")
+
+
 def choose_plan(race_laps: int, name: str) -> tuple[list[str], list[int]]:
     """The boxes to make your own strategy. name keeps the boxes of two tabs apart."""
     stops = st.radio("Pit stops", [1, 2, 3], horizontal=True, key=f"{name}_stops")
@@ -177,9 +284,10 @@ if table.empty:
 best = table.iloc[0]
 best_tyres = best["tyres"].split(" - ")
 
-plan_tab, track_tab, engineer_tab, teams_tab, duel_tab, game_tab, radio_tab, luck_tab = st.tabs(
-    ["📋 Best plan", "🗺️ Track", "🔧 Engineer", "🏆 Against the teams", "⚔️ Undercut",
-     "🎮 Beat the computer", "🚨 Safety car!", "🎲 2,000 races"])
+(plan_tab, track_tab, driver_tab, engineer_tab, teams_tab, duel_tab, game_tab, radio_tab,
+ luck_tab) = st.tabs(
+    ["📋 Best plan", "🗺️ Track", "🏎️ Driver or car?", "🔧 Engineer", "🏆 Against the teams",
+     "⚔️ Undercut", "🎮 Beat the computer", "🚨 Safety car!", "🎲 2,000 races"])
 
 # ---------- 1. The best plan ----------
 
@@ -203,6 +311,11 @@ with plan_tab:
 
 with track_tab:
     show_track(here, names)
+
+# ---------- Driver or car? ----------
+
+with driver_tab:
+    show_driver_or_car()
 
 # ---------- The engineer's corner ----------
 
@@ -435,4 +548,5 @@ with teams_tab:
                        "Refresh the page to start a new season.")
 
 st.divider()
-st.caption("Learned from the dry races of 2021 to 2025. Not included: rain and traffic.")
+st.caption("The strategies are learned from the dry races of 2021 to 2025, without rain and traffic. "
+           "\"Driver or car?\" uses 2021 to 2026.")

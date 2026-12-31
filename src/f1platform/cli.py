@@ -19,6 +19,7 @@ Examples:
     python -m f1platform report
     python -m f1platform features
     python -m f1platform tracks
+    python -m f1platform drivers
 """
 import argparse
 
@@ -124,6 +125,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     subparsers.add_parser("features", help="Build the tables that the machine learning models learn from")
     subparsers.add_parser("tracks", help="Download one fast lap per track, for the track families")
+    subparsers.add_parser("drivers", help="Build the small tables for the 'Driver or car?' tab")
 
     return parser
 
@@ -487,6 +489,21 @@ def run_tracks(args: argparse.Namespace) -> int:
     return 0
 
 
+def run_drivers(args: argparse.Namespace) -> int:
+    """The gaps between teammates and the pace of the teams, for the page. No download."""
+    from f1platform import driver_car  # only here, for the same reason as in run_tracks
+
+    try:
+        tables = driver_car.make_tables()
+    except FileNotFoundError as error:
+        report_problem(f"\nA table is missing: {error.filename}\n"
+                       "Run this first: python -m f1platform features")
+        return 1
+    for path, table in zip(driver_car.save_tables(tables), tables.values(), strict=True):
+        print(f"{len(table)} rows -> {path}")
+    return 0
+
+
 # command name -> the function that runs it
 COMMANDS = {
     "jolpica": run_jolpica,
@@ -505,6 +522,7 @@ COMMANDS = {
     "report": run_report,
     "features": run_features,
     "tracks": run_tracks,
+    "drivers": run_drivers,
 }
 
 

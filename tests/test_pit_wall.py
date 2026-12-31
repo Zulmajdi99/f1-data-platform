@@ -6,11 +6,12 @@ import pandas as pd
 import pytest
 import streamlit as st
 from streamlit.testing.v1 import AppTest
+from test_driver_car import make_small_tables
 from test_luck import make_luck
 from test_pit_stops import make_laps
 from test_strategy import make_circuit
 
-from f1platform import features, pit_wall, strategy, tracks
+from f1platform import driver_car, features, pit_wall, strategy, tracks
 from f1platform import laps as laps_module
 
 PAGE = Path(__file__).parents[1] / "app" / "pit_wall_page.py"
@@ -83,6 +84,7 @@ def page(monkeypatch, tmp_path):
     monkeypatch.setattr(strategy, "tyre_strength", lambda laps: tyres)
     monkeypatch.setattr(features, "read_pre_race", no_results)
     monkeypatch.setattr(tracks, "TRACK_LAPS_PATH", tmp_path / "track_laps.parquet")
+    monkeypatch.setattr(driver_car, "FOLDER", tmp_path)
     return AppTest.from_file(str(PAGE), default_timeout=60).run()
 
 
@@ -115,7 +117,7 @@ def test_the_safety_car_asks_a_question(page):
 def test_the_page_works(page):
     assert not page.exception
     assert page.metric[0].value == "1"
-    assert len(page.tabs) == 8
+    assert len(page.tabs) == 9
     page.radio(key="mine_stops").set_value(2).run()
     assert not page.exception
     page.slider(key="cost_test").set_value(12.0).run()
@@ -151,6 +153,28 @@ def test_the_track_tab(page):
     assert any(metric.label == "Family" for metric in page.metric)
     assert not any(metric.label == "Turns" for metric in page.metric)       # made-up tracks
     assert not any("python -m f1platform tracks" in box.value for box in page.info)
+
+
+def test_the_driver_or_car_tab(page):
+    assert any("python -m f1platform drivers" in box.value for box in page.info)
+    driver_car.save_tables(make_small_tables(), driver_car.FOLDER)
+    page.run()
+    assert not page.exception
+    assert not any("python -m f1platform drivers" in box.value for box in page.info)
+    assert page.selectbox(key="driver_A_2022").options == ["A", "B", "C", "D"]
+    assert page.selectbox(key="car_A_2022").options == ["Blue", "Red"]
+    # b in the slow car against a in the fast car, and then both in the same seat
+    page.selectbox(key="driver_A_2022").set_value("a").run()
+    page.selectbox(key="car_A_2022").set_value("red").run()
+    page.selectbox(key="driver_B_2022").set_value("b").run()
+    page.selectbox(key="car_B_2022").set_value("blue").run()
+    assert any("**A** in the Red is faster" in text.value for text in page.markdown)
+    page.selectbox(key="driver_B_2022").set_value("a").run()
+    page.selectbox(key="car_B_2022").set_value("red").run()
+    assert any("same driver in the same car" in box.value for box in page.info)
+    page.radio(key="kind").set_value("Race").run()
+    page.selectbox(key="rating_season").set_value(2021).run()
+    assert not page.exception
 
 
 def test_more_what_if(page):
