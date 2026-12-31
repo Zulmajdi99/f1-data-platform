@@ -25,13 +25,24 @@ FEWEST_LAPS = 10            # fewer clean laps together say nothing about the ra
 # ---------- One row per driver per duel ----------
 
 
+def reached_finish(results: pd.DataFrame) -> pd.Series:
+    """True only if everything agrees: a number as place, a status that says so, and enough laps.
+
+    A car that stops after 90% of the race still gets a place, but it did not reach the finish.
+    Jolpica sometimes calls such a car "Finished" (Russell in Australia 2024, Norris in Canada
+    2025). But "Finished" with fewer laps than the winner cannot be true: that would be "Lapped"."""
+    winner_laps = results.groupby(RACE)["laps"].transform("max")
+    impossible = (results["status"] == "Finished") & (results["laps"] < winner_laps)
+    return (results["position_text"].str.isdigit()
+            & results["status"].str.fullmatch(r"Finished|Lapped|\+\d+ Laps?")
+            & ~impossible)
+
+
 def load_results(seasons=SEASONS, silver_root=None) -> pd.DataFrame:
-    """Every driver in every race, with finished = True only if two columns agree (a car that
-    stops after 90% of the race still gets a place, but it did not reach the finish)."""
+    """Every driver in every race, with the column finished (see reached_finish)."""
     results = pd.concat([read_silver("jolpica", "results", {"season": season}, silver_root)
                          for season in seasons], ignore_index=True)
-    results["finished"] = (results["position_text"].str.isdigit()
-                           & results["status"].str.fullmatch(r"Finished|Lapped|\+\d+ Laps?"))
+    results["finished"] = reached_finish(results)
     return results
 
 

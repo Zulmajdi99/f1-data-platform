@@ -108,7 +108,15 @@ def test_add_up_counts_the_duels_won():
 def test_finished_needs_both_columns_to_agree(tmp_path):
     results = pd.DataFrame({"season": 2024, "round": 1, "driver_id": list("abcd"),
                             "position_text": ["1", "2", "17", "R"],
-                            "status": ["Finished", "+1 Lap", "Retired", "Lapped"]})
+                            "status": ["Finished", "+1 Lap", "Retired", "Lapped"],
+                            "laps": [58, 57, 50, 9]})
     write_silver(results, "jolpica", "results", {"season": 2024}, tmp_path)
     loaded = teammates.load_results([2024], silver_root=tmp_path)
     assert loaded["finished"].tolist() == [True, True, False, False]
+
+
+def test_finished_with_fewer_laps_than_the_winner_is_impossible():
+    results = pd.DataFrame({"season": 2024, "round": 3, "driver_id": list("abcde"),
+                            "position_text": ["1", "2", "3", "4", "R"], "laps": [58, 57, 56, 50, 9],
+                            "status": ["Finished", "Lapped", "Finished", "Retired", "Retired"]})
+    assert teammates.reached_finish(results).tolist() == [True, True, False, False, False]

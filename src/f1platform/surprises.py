@@ -12,19 +12,17 @@ from f1platform.final_exam import luck_check
 from f1platform.models import finish_model
 from f1platform.scoring import FINAL_SEASON, PRACTICE_SEASONS, RACE
 from f1platform.silver import read_silver
+from f1platform.teammates import reached_finish
 
 SEASONS = (*PRACTICE_SEASONS, FINAL_SEASON)
 EXPECT = finish_model(FEATURES)      # "weights" from step 7c
 
 
 def add_finished(table: pd.DataFrame, silver_root=None) -> pd.DataFrame:
-    """Add the column finished: True only if two columns agree. position_text must be a number (it is
-    a letter for a retired car), and status must say Finished, Lapped or +1 Lap. One column is not
-    enough: a car that stops after 90% of the race still gets a place, but it did not finish."""
+    """Add the column finished: did this car reach the finish? (see teammates.reached_finish)"""
     results = pd.concat([read_silver("jolpica", "results", {"season": season}, silver_root)
                          for season in sorted(table["season"].unique())], ignore_index=True)
-    results["finished"] = (results["position_text"].str.isdigit()
-                           & results["status"].str.fullmatch(r"Finished|Lapped|\+\d+ Laps?"))
+    results["finished"] = reached_finish(results)
     return table.merge(results[[*RACE, "driver_id", "finished"]], on=[*RACE, "driver_id"],
                        how="left", validate="one_to_one")
 

@@ -25,7 +25,8 @@ def test_finished_needs_both_columns_to_agree(monkeypatch):
     results = pd.DataFrame({
         "season": 2024, "round": 1, "driver_id": list("abcdef"),
         "position_text": ["1", "2", "3", "17", "R", "R"],
-        "status": ["Finished", "Lapped", "+1 Lap", "Retired", "Retired", "Lapped"]})
+        "status": ["Finished", "Lapped", "+1 Lap", "Retired", "Retired", "Lapped"],
+        "laps": [58, 57, 57, 50, 9, 9]})
     monkeypatch.setattr(surprises, "read_silver", lambda *_: results)
     table = surprises.add_finished(results[["season", "round", "driver_id"]])
     assert table["finished"].tolist() == [True, True, True, False, False, False]
