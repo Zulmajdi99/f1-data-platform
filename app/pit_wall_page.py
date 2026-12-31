@@ -8,7 +8,7 @@ from dataclasses import replace
 import pandas as pd
 import streamlit as st
 
-from f1platform import driver_car, engineer, look, tracks
+from f1platform import driver_car, engineer, look, title_page, tracks
 from f1platform.duels import chance_curve, compare_moves, find_pairs, learn_duels
 from f1platform.features import read_pre_race
 from f1platform.laps import DRY, read_laps
@@ -224,6 +224,132 @@ def show_driver_or_car() -> None:
                "best in the world, so of course they are close together.")
 
 
+@st.cache_resource(show_spinner="Adding up the points...")
+def open_title_tables():
+    return title_page.read_tables()
+
+
+@st.cache_resource(show_spinner=False)
+def open_title_season(season: int, who: str):
+    points = open_title_tables()[0]
+    return title_page.open_season(points[points["season"] == season], who)
+
+
+def choose_change(points: pd.DataFrame, season: int) -> pd.DataFrame | None:
+    """The what-if boxes. Gives back the changed points, or None if nothing changes."""
+    def nice(driver):
+        return driver_car.driver_name(driver)
+    start = {"title_change": title_page.CHANGES[0], "title_event": "Grand Prix"}
+    for key, value in start.items():
+        st.session_state.setdefault(key, value)
+    sprints = title_page.race_labels(points, sprint=True)
+    boxes = st.columns(4)
+    how = boxes[0].selectbox("What do you want to change?", title_page.CHANGES, key="title_change")
+    if how == "No sprints":
+        return title_page.change(points, how)
+    event = "Grand Prix"
+    races = title_page.race_labels(points)
+    last = max(races)
+    race_box = boxes[1].container()              # the race goes above "Which one?"
+    if how != "Cancel the weekend" and sprints:
+        event = boxes[1].radio("Which one?", list(title_page.EVENTS), key="title_event",
+                               horizontal=True)
+        races = sprints if event == "Sprint" else races
+    round_ = race_box.selectbox("Race", list(races), format_func=races.get,
+                                index=list(races).index(last) if last in races else 0,
+                                key=f"title_race_{season}_{event}")
+    if how == "Cancel the weekend":
+        return title_page.change(points, how, round_)
+    event = title_page.EVENTS[event]
+    order = title_page.in_order(points, round_, event)
+    drivers = sorted(order, key=nice)
+    names = f"{season}_{round_}_{event}"
+    one = boxes[2].selectbox("Driver", drivers, index=drivers.index(order[0]), format_func=nice,
+                             key=f"title_one_{names}")
+    two = None
+    if how == "Swap two drivers":
+        two = boxes[3].selectbox("Trades places with", drivers, index=drivers.index(order[1]),
+                                 format_func=nice, key=f"title_two_{names}")
+        if one == two:
+            st.info("That is the same driver twice. Choose another one!")
+            return None
+    return title_page.change(points, how, round_, event, one, two)
+
+
+def forget_change() -> None:
+    """Back to the start: forget every what-if box."""
+    for key in list(st.session_state):
+        if key.startswith(("title_change", "title_event", "title_race", "title_one", "title_two")):
+            del st.session_state[key]
+
+
+def show_title_fight() -> None:
+    """The championship after every race, the what-if boxes, and the surprises."""
+    try:
+        every_point, drives = open_title_tables()
+    except FileNotFoundError:
+        st.info("The title tables are not there yet. Run this first: python -m f1platform title")
+        return
+    st.write("A championship is like a bank account: every sprint and every Grand Prix is a "
+             "deposit. (The boxes on the left do not change this tab.)")
+    left, right = st.columns(2)
+    who = left.radio("Whose title?", ["Drivers", "Teams"], horizontal=True, key="title_who").lower()
+    seasons = sorted(every_point["season"].unique().tolist(), reverse=True)
+    season = right.selectbox("Season", seasons, key="title_season")
+    points = every_point[every_point["season"] == season]
+    table, story = open_title_season(season, who)
+
+    order = title_page.final_order(table)
+    boxes = st.columns(4)
+    boxes[0].metric("Champion", order[0])
+    boxes[1].metric(f"Ahead of {order[1]}", f"{story['gap_at_the_end']:g} points")
+    boxes[2].metric("Lead changes", story["lead_changes"])
+    boxes[3].metric("Decided after round", f"{story['decided_after']} of {story['rounds']}")
+    chosen = st.multiselect("Lines in the picture", sorted(order, key=str.lower),
+                            default=order[:3], max_selections=len(title_page.COLOURS),
+                            key=f"title_lines_{who}_{season}")
+    if chosen:
+        st.altair_chart(title_page.draw_fight(table, chosen), width="stretch")
+    st.caption("How to read it: the top (0) is the leader, and a lower line = more points behind. "
+               "When two lines cross at the top, the lead changes hands. Decided = nobody can "
+               "catch the leader any more, even with all the points that are left.")
+
+    st.subheader("What if a result were different?")
+    changed = choose_change(points, season)
+    st.button("↺ Back to the start", on_click=forget_change, key="title_reset")
+    if changed is not None:
+        result = title_page.compare_table(points, changed, who)
+        champion, gap = result["Name"][0], result["Points"][0] - result["Points"][1]
+        words = (f"by {gap:g} points" if gap != 1 else "by 1 point") if gap else "on wins"
+        if champion == order[0]:
+            st.write(f"✅ **{champion}** is still the champion, {words}.")
+        else:
+            st.write(f"🔄 The points now say **{champion}** is the champion, {words}!")
+        st.dataframe(result, hide_index=True, width="stretch")
+    st.caption("This is only counting, not a prediction. In real life the other drivers would have "
+               "raced differently too. If a driver is taken out, everybody behind moves up one "
+               "place. The point for the fastest lap (until 2024) stays with the driver who won it.")
+
+    st.subheader(f"The biggest surprises of {season}")
+    if season not in set(drives["season"]):
+        st.info("Our model needs earlier seasons to learn from, so the surprises start in "
+                f"{drives['season'].min()}.")
+    else:
+        for column, title, worst in zip(st.columns(2), ["Better than expected",
+                                                        "Worse than expected"], [False, True],
+                                        strict=True):
+            column.markdown(f"**{title}**")
+            column.dataframe(title_page.surprise_table(drives, season, worst), hide_index=True,
+                             width="stretch")
+        st.caption("Expected = the place that our model guessed before the start. Surprise = "
+                   "expected minus finished, so +7 = 7 places better. Only cars that reached the "
+                   "finish count.")
+    st.subheader("Does momentum exist?")
+    st.write("We tested it: do the last 3 races help to guess the next one, if we already know the "
+             "season so far? A tiny bit, only **0.009 places**. And if we also know the form of "
+             "the team, the form of the driver adds nothing. So \"on a roll\" is mostly the car.")
+
+
 def choose_plan(race_laps: int, name: str) -> tuple[list[str], list[int]]:
     """The boxes to make your own strategy. name keeps the boxes of two tabs apart."""
     stops = st.radio("Pit stops", [1, 2, 3], horizontal=True, key=f"{name}_stops")
@@ -284,10 +410,10 @@ if table.empty:
 best = table.iloc[0]
 best_tyres = best["tyres"].split(" - ")
 
-(plan_tab, track_tab, driver_tab, engineer_tab, teams_tab, duel_tab, game_tab, radio_tab,
+(plan_tab, track_tab, driver_tab, title_tab, engineer_tab, teams_tab, duel_tab, game_tab, radio_tab,
  luck_tab) = st.tabs(
-    ["📋 Best plan", "🗺️ Track", "🏎️ Driver or car?", "🔧 Engineer", "🏆 Against the teams",
-     "⚔️ Undercut", "🎮 Beat the computer", "🚨 Safety car!", "🎲 2,000 races"])
+    ["📋 Best plan", "🗺️ Track", "🏎️ Driver or car?", "👑 Title fight", "🔧 Engineer",
+     "🏆 Against the teams", "⚔️ Undercut", "🎮 Beat the computer", "🚨 Safety car!", "🎲 2,000 races"])
 
 # ---------- 1. The best plan ----------
 
@@ -316,6 +442,9 @@ with track_tab:
 
 with driver_tab:
     show_driver_or_car()
+
+with title_tab:
+    show_title_fight()
 
 # ---------- The engineer's corner ----------
 
@@ -549,4 +678,4 @@ with teams_tab:
 
 st.divider()
 st.caption("The strategies are learned from the dry races of 2021 to 2025, without rain and traffic. "
-           "\"Driver or car?\" uses 2021 to 2026.")
+           "\"Driver or car?\" and \"Title fight\" use 2021 to 2026.")

@@ -27,11 +27,12 @@ def test_only_what_the_page_needs_goes_online(make_tables, monkeypatch, tmp_path
     monkeypatch.setattr(make_tables, "read_pre_race", lambda: results)
     monkeypatch.setattr(make_tables, "TRACK_LAPS_PATH", tmp_path / "tracks.parquet")
     monkeypatch.setattr(make_tables, "FOLDER", tmp_path)
-    for name in ("teammate_gaps", "team_pace"):
+    for name in make_tables.WITH_2026:
         laps.to_parquet(tmp_path / f"{name}.parquet")
     sizes = make_tables.make_tables(tmp_path / "features")
-    assert sorted(sizes) == ["laps.parquet", "pre_race.parquet", "team_pace.parquet",
-                             "teammate_gaps.parquet", "track_laps.parquet"]
+    assert sorted(sizes) == ["championship.parquet", "laps.parquet", "pre_race.parquet",
+                             "surprises.parquet", "team_pace.parquet", "teammate_gaps.parquet",
+                             "track_laps.parquet"]
     for name in ("laps", "pre_race"):           # the strategy tabs do not use 2026
         assert pd.read_parquet(tmp_path / "features" / f"{name}.parquet")["season"].max() == 2025
     assert "grid" not in pd.read_parquet(tmp_path / "features" / "pre_race.parquet")
@@ -40,7 +41,8 @@ def test_only_what_the_page_needs_goes_online(make_tables, monkeypatch, tmp_path
 def test_the_page_needs_no_other_packages():
     """If a new tab needs a new package, online/requirements.txt must get it too."""
     code = ("import sys\n"
-            "from f1platform import driver_car, engineer, features, look, replay, tracks\n"
+            "from f1platform import driver_car, engineer, features, look, replay\n"
+            "from f1platform import title_page, tracks\n"
             "big = {'torch', 'mlflow', 'duckdb', 'psycopg', 'matplotlib', 'alembic'}\n"
             "sys.exit(', '.join(big & set(sys.modules)) or 0)\n")      # any name here = an error
     answer = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True)

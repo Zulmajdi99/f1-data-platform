@@ -20,6 +20,7 @@ Examples:
     python -m f1platform features
     python -m f1platform tracks
     python -m f1platform drivers
+    python -m f1platform title
 """
 import argparse
 
@@ -126,6 +127,7 @@ def build_parser() -> argparse.ArgumentParser:
     subparsers.add_parser("features", help="Build the tables that the machine learning models learn from")
     subparsers.add_parser("tracks", help="Download one fast lap per track, for the track families")
     subparsers.add_parser("drivers", help="Build the small tables for the 'Driver or car?' tab")
+    subparsers.add_parser("title", help="Build the small tables for the 'Title fight' tab")
 
     return parser
 
@@ -489,12 +491,12 @@ def run_tracks(args: argparse.Namespace) -> int:
     return 0
 
 
-def run_drivers(args: argparse.Namespace) -> int:
-    """The gaps between teammates and the pace of the teams, for the page. No download."""
+def build_page_tables(make_tables) -> int:
+    """Make the small tables for a tab of the page, and save them. No download."""
     from f1platform import driver_car  # only here, for the same reason as in run_tracks
 
     try:
-        tables = driver_car.make_tables()
+        tables = make_tables()
     except FileNotFoundError as error:
         report_problem(f"\nA table is missing: {error.filename}\n"
                        "Run this first: python -m f1platform features")
@@ -502,6 +504,20 @@ def run_drivers(args: argparse.Namespace) -> int:
     for path, table in zip(driver_car.save_tables(tables), tables.values(), strict=True):
         print(f"{len(table)} rows -> {path}")
     return 0
+
+
+def run_drivers(args: argparse.Namespace) -> int:
+    """The gaps between teammates and the pace of the teams."""
+    from f1platform import driver_car
+
+    return build_page_tables(driver_car.make_tables)
+
+
+def run_title(args: argparse.Namespace) -> int:
+    """All the points, and the surprise drives."""
+    from f1platform import title_page
+
+    return build_page_tables(title_page.make_tables)
 
 
 # command name -> the function that runs it
@@ -523,6 +539,7 @@ COMMANDS = {
     "features": run_features,
     "tracks": run_tracks,
     "drivers": run_drivers,
+    "title": run_title,
 }
 
 

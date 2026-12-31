@@ -10,8 +10,9 @@ from test_driver_car import make_small_tables
 from test_luck import make_luck
 from test_pit_stops import make_laps
 from test_strategy import make_circuit
+from test_title_page import make_small_championship
 
-from f1platform import driver_car, features, pit_wall, strategy, tracks
+from f1platform import driver_car, features, pit_wall, strategy, title_page, tracks
 from f1platform import laps as laps_module
 
 PAGE = Path(__file__).parents[1] / "app" / "pit_wall_page.py"
@@ -85,6 +86,7 @@ def page(monkeypatch, tmp_path):
     monkeypatch.setattr(features, "read_pre_race", no_results)
     monkeypatch.setattr(tracks, "TRACK_LAPS_PATH", tmp_path / "track_laps.parquet")
     monkeypatch.setattr(driver_car, "FOLDER", tmp_path)
+    monkeypatch.setattr(title_page, "FOLDER", tmp_path)
     return AppTest.from_file(str(PAGE), default_timeout=60).run()
 
 
@@ -117,7 +119,7 @@ def test_the_safety_car_asks_a_question(page):
 def test_the_page_works(page):
     assert not page.exception
     assert page.metric[0].value == "1"
-    assert len(page.tabs) == 9
+    assert len(page.tabs) == 10
     page.radio(key="mine_stops").set_value(2).run()
     assert not page.exception
     page.slider(key="cost_test").set_value(12.0).run()
@@ -174,6 +176,36 @@ def test_the_driver_or_car_tab(page):
     assert any("same driver in the same car" in box.value for box in page.info)
     page.radio(key="kind").set_value("Race").run()
     page.selectbox(key="rating_season").set_value(2021).run()
+    assert not page.exception
+
+
+def test_the_title_fight_tab(page):
+    assert any("python -m f1platform title" in box.value for box in page.info)
+    driver_car.save_tables(make_small_championship(), title_page.FOLDER)
+    page.run()
+    assert not page.exception
+
+    def says(words):
+        return any(words in text.value for text in page.markdown)
+    lines = page.multiselect(key="title_lines_drivers_2023")
+    assert (lines.options, lines.value) == (["A", "B", "C"], ["B", "A", "C"])   # A to Z, and top 3
+    assert page.selectbox(key="title_one_2023_3_grand prix").options == ["A", "B", "C"]
+    # b is the champion by 8 points. If a and b trade places in the last race, a is
+    page.selectbox(key="title_race_2023_Grand Prix").set_value(3).run()
+    assert says("**A** is the champion, by 6 points")
+    page.selectbox(key="title_change").set_value("Take one driver out").run()
+    assert says("**A** is the champion, by 21 points")     # b gets nothing, c is second
+    page.radio(key="title_event").set_value("Sprint").run()
+    assert not page.exception
+    page.selectbox(key="title_change").set_value("Cancel the weekend").run()
+    assert not page.exception
+    page.selectbox(key="title_change").set_value("No sprints").run()
+    assert says("**B** is still the champion")
+    page.radio(key="title_who").set_value("Teams").run()
+    page.selectbox(key="title_season").set_value(2022).run()
+    assert any("the surprises start in 2023" in box.value for box in page.info)
+    page.button(key="title_reset").click().run()
+    assert page.selectbox(key="title_change").value == "Swap two drivers"
     assert not page.exception
 
 
