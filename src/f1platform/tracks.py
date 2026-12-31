@@ -26,6 +26,13 @@ TRACK_LAPS_PATH = settings.data_dir / "features" / "track_laps.parquet"
 STEP = 0.25                         # seconds between two points of a lap
 CLUES = ["full_throttle", "hard_braking", "slow_corners", "fast_corners"]
 FAMILIES = ["Fast tracks", "Hard braking", "Slow corners"]
+# The official number of turns, 2023 to 2025. Checked on 31 December 2026 with Wikipedia and, where
+# sources disagree (Melbourne and Spa), with the circuit guides of formula1.com.
+TURNS = {"albert_park": 14, "americas": 20, "bahrain": 15, "baku": 20, "catalunya": 14,
+         "hungaroring": 14, "imola": 19, "interlagos": 15, "jeddah": 27, "losail": 16,
+         "marina_bay": 19, "miami": 19, "monaco": 19, "monza": 11, "red_bull_ring": 10,
+         "rodriguez": 17, "shanghai": 16, "silverstone": 18, "spa": 19, "suzuka": 18,
+         "vegas": 17, "villeneuve": 14, "yas_marina": 16, "zandvoort": 14}
 COLOURS = {"Fast tracks": "#3d9bff", "Hard braking": "#ff2d3d", "Slow corners": "#ffc52e"}
 
 # ---------- Download: OpenF1 -> bronze ----------
@@ -228,18 +235,21 @@ def draw_map(lap: pd.DataFrame) -> alt.Chart:
     ).properties(width=420, height=420).configure_view(stroke=None)
 
 
-def draw_families(tracks: pd.DataFrame, here: str | None = None) -> alt.LayerChart:
-    """Every track is a dot: fast corners to the right, hard braking up. A ring = your track."""
-    table = tracks.reset_index()
+def draw_families(tracks: pd.DataFrame, here: str | None = None, right: str = "fast_corners",
+                  title: str = "Fast corners (% of the lap)") -> alt.LayerChart:
+    """Every track is a dot: hard braking up, and to the right what you choose (fast corners or
+    turns). A ring = your track."""
+    table = tracks.dropna(subset=[right]).reset_index()
     base = alt.Chart(table).encode(
-        x=alt.X("fast_corners:Q", title="Fast corners (% of the lap)",
+        x=alt.X(f"{right}:Q", title=title,
                 scale=alt.Scale(zero=False, padding=20)),
         y=alt.Y("hard_braking:Q", title="Hard brakings per lap",
                 scale=alt.Scale(zero=False, padding=20), axis=alt.Axis(tickMinStep=1)))
     dots = base.mark_circle(size=130, opacity=1).encode(
         color=alt.Color("family:N", title="Family", legend=alt.Legend(orient="top"),
                         scale=alt.Scale(domain=FAMILIES, range=list(COLOURS.values()))),
-        tooltip=["track", "family", *(alt.Tooltip(f"{clue}:Q", format=".0f") for clue in CLUES)])
+        tooltip=["track", "family", *(alt.Tooltip(f"{clue}:Q", format=".0f")
+                                      for clue in dict.fromkeys([*CLUES, right]))])
     ring = base.transform_filter(alt.datum.circuit_id == (here or "")).mark_point(
         size=420, strokeWidth=3, color="#fafafa")
     return (dots + ring).properties(height=380)
@@ -267,5 +277,6 @@ def read_tracks(names: dict[str, str] | None = None) -> tuple[pd.DataFrame, pd.D
     track_laps = pd.read_parquet(TRACK_LAPS_PATH)
     tracks = describe(track_laps)
     tracks["family"] = make_families(tracks)
+    tracks["turns"] = pd.Series(TURNS).reindex(tracks.index)
     tracks["track"] = [(names or {}).get(circuit_id, circuit_id) for circuit_id in tracks.index]
     return tracks, track_laps

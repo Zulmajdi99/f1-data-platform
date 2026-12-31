@@ -149,6 +149,7 @@ def test_the_track_tab(page):
     page.run()
     assert not page.exception
     assert any(metric.label == "Family" for metric in page.metric)
+    assert not any(metric.label == "Turns" for metric in page.metric)       # made-up tracks
     assert not any("python -m f1platform tracks" in box.value for box in page.info)
 
 

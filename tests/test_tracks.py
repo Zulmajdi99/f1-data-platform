@@ -65,6 +65,20 @@ def test_the_clues_of_a_track():
     assert table.loc["circle", "full_throttle"] == 100
 
 
+def test_the_official_turns():
+    assert len(tracks.TURNS) == 24
+    assert min(tracks.TURNS, key=tracks.TURNS.get) == "red_bull_ring"
+    assert max(tracks.TURNS, key=tracks.TURNS.get) == "jeddah"
+
+
+def test_a_track_without_turns_is_not_in_the_picture():
+    table = make_tracks().assign(turns=10.0, family="Fast tracks", track="x")
+    table.loc["fast_0", "turns"] = None
+    picture = tracks.draw_families(table, "fast_1", "turns", "Turns per lap").to_dict()
+    (rows,) = picture["datasets"].values()
+    assert len(rows) == 8
+
+
 def test_the_fastest_lap():
     laps = [{"lap_duration": None, "date_start": "a"}, {"lap_duration": 80, "date_start": None},
             {"lap_duration": 91, "date_start": "c"}, {"lap_duration": 90, "date_start": "d"}]

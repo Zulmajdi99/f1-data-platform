@@ -91,6 +91,8 @@ def show_track(here: str, names: dict) -> None:
         left.altair_chart(tracks.draw_map(points[points["circuit_id"] == here]))
         with right:
             st.metric("Family", track["family"])
+            if track["turns"] > 0:              # not known for every track
+                st.metric("Turns", f"{track['turns']:.0f}")
             st.metric("Top speed", f"{track['top_speed']:.0f} km/h")
             st.metric("Full throttle", f"{track['full_throttle']:.0f}% of the lap")
             st.metric("Hard brakings", f"{track['hard_braking']:.0f} per lap")
@@ -104,6 +106,15 @@ def show_track(here: str, names: dict) -> None:
                "Higher = more hard brakings. The ring is your track. The computer also used full "
                "throttle and slow corners, so colours can overlap here. The family does not tell "
                "you how fast the tyres wear: we tested that, and found no clear link.")
+    if table["turns"].notna().any():
+        st.subheader("Do more turns mean more hard braking?")
+        st.altair_chart(tracks.draw_families(table, here, "turns", "Turns per lap"),
+                        width="stretch")
+        most = table.loc[table["turns"].idxmax()]
+        st.caption(f"Not really. {most['track']} has the most turns ({most['turns']:.0f}), but "
+                   f"only {most['hard_braking']:.0f} hard brakings. A turn needs hard braking when "
+                   "it is slow and comes after a long straight. So the kind of turn matters more "
+                   "than the number.")
 
 
 def choose_plan(race_laps: int, name: str) -> tuple[list[str], list[int]]:
@@ -420,7 +431,8 @@ with teams_tab:
         if st.session_state.get("scores"):
             st.subheader("Your season")
             st.dataframe(pd.DataFrame(st.session_state["scores"]).T, width="stretch")
-            st.caption("Only your first try of every race counts. After that you know the answer!")
+            st.caption("Only your first try of every race counts. After that you know the answer! "
+                       "Refresh the page to start a new season.")
 
 st.divider()
 st.caption("Learned from the dry races of 2021 to 2025. Not included: rain and traffic.")
