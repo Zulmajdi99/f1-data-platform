@@ -2,17 +2,36 @@
 
 Everything here only makes pictures and HTML. All numbers come in from outside.
 """
+import math
 from html import escape
+from urllib.parse import quote
 
 import altair as alt
 import pandas as pd
 
 RED, SILVER, GREEN = "#ff2d3d", "#c9d1db", "#35d07f"
 
+# The title has its own racing font from Google Fonts (free to use, open font licence).
 STYLE = """<style>
+@import url('https://fonts.googleapis.com/css2?family=Racing+Sans+One&display=swap');
 .stApp { background: radial-gradient(1200px 500px at 75% -10%, #2a0a10 0%, #0a0b0e 55%); }
-.stApp h1 .stMarkdownColoredText { color: #ff2d3d !important; }
-.stApp h1 { text-transform: uppercase; letter-spacing: .06em; }
+.stAppHeader { background: transparent !important; }
+.stApp h1 .stMarkdownColoredText { color: #ff2d3d !important;
+                                   text-shadow: 0 0 28px rgba(255,45,61,.45); }
+.stApp h1 { text-transform: uppercase; letter-spacing: .02em; font-weight: 400; line-height: 1.1;
+            font-family: 'Racing Sans One', 'Chakra Petch', sans-serif;
+            font-size: clamp(2.9rem, 8vw, 6.6rem); padding-bottom: .2rem; }
+.stTabs [role="tablist"] { gap: 10px; flex-wrap: wrap; border: none; box-shadow: none;
+                           padding: 4px 2px; overflow: visible; }
+.stTabs [role="tablist"]::after, .stTabs .react-aria-SelectionIndicator { display: none; }
+.stTabs [data-testid="stTab"] { height: auto; padding: 9px 18px; border-radius: 999px;
+                                background: #23252d; transition: background .15s; }
+.stTabs [data-testid="stTab"] p { color: #fafafa; font-weight: 700; }
+.stTabs [data-testid="stTab"]:hover { background: #343742; }
+.stTabs [data-testid="stTab"][aria-selected="true"] { background: #e3182a; }
+.stTabs .stTabs [data-testid="stTab"] { padding: 6px 14px; }
+.stTabs .stTabs [data-testid="stTab"][aria-selected="true"] {
+    background: #3a1016; box-shadow: inset 0 0 0 1.5px #ff2d3d; }
 .cards { display: flex; gap: 18px; flex-wrap: wrap; }
 .card { flex: 1 1 300px; background: #101217; border: 1px solid #2b2f38; border-radius: 12px;
         padding: 18px 22px; }
@@ -30,12 +49,76 @@ STYLE = """<style>
              margin: 8px 0; }
 .meter { height: 8px; border-radius: 4px; background: #23262e; overflow: hidden; }
 .meter div { height: 100%; border-radius: 4px; }
+.card .who { display: flex; align-items: center; gap: 10px; }
+.fan { color: #a5acb8; font-size: .9rem; }
+.bet { display: flex; align-items: center; gap: 14px; border-top: 1px solid #23262e;
+       padding: 10px 0; }
+.bet span { color: #a5acb8; flex: 1; }
+.bet small { display: block; color: #7d8593; }
+.bet b { font-size: 1.15rem; text-align: right; }
+.seal { display: flex; gap: 18px; align-items: center; background: #101217;
+        border: 1px solid #2b2f38; border-left: 4px solid #35d07f; border-radius: 12px;
+        padding: 14px 20px; }
+.seal.broken { border-left-color: #ff2d3d; }
+.seal .big { font-size: 2rem; }
+.icon { font-family: 'Material Symbols Rounded'; font-weight: 400; font-style: normal;
+        letter-spacing: normal; text-transform: none; white-space: nowrap;
+        font-feature-settings: 'liga'; vertical-align: -.15em; line-height: 1; }
+.seal .icon { color: #35d07f; }
+.seal.broken .icon { color: #ff2d3d; }
+.icon.good { color: #35d07f; }
+.icon.bad { color: #ff5a67; }
+.stApp h3 span[role="img"] { color: #ff2d3d; }
+.stTabs [data-testid="stTab"] span[role="img"] { font-size: 1.2em; }
+.seal small { color: #a5acb8; }
+.bar { display: flex; align-items: center; gap: 12px; margin: 7px 0; }
+.bar .of { width: 130px; }
+.bar .line { flex: 1; height: 14px; background: #1b1e25; border-radius: 7px; overflow: hidden; }
+.bar .line div { height: 100%; border-radius: 7px; }
+.bar b { width: 48px; text-align: right; }
 </style>"""
 
 
-def card(name: str, what: str, rows: dict[str, str], colour: str, meter: float | None = None
-         ) -> str:
-    """One glowing card. meter = a chance from 0 to 1, drawn as a small bar."""
+def chequered_flag(columns: int = 16, rows: int = 5, size: int = 44) -> str:
+    """A waving chequered flag. It fades away to the left, so the title stays easy to read."""
+    def wave(column: int) -> float:
+        return 16 * math.sin(column * 0.75) + 24
+
+    squares = []
+    for column in range(columns):
+        left, right = column * size, (column + 1) * size
+        for row in range(rows):
+            one, two = wave(column) + row * size, wave(column + 1) + row * size
+            colour = SILVER if (column + row) % 2 == 0 else "#1b1e25"
+            squares.append(f'<path d="M{left} {one:.0f} L{right} {two:.0f} V{two + size:.0f} '
+                           f'L{left} {one + size:.0f} Z" fill="{colour}" '
+                           f'opacity="{0.5 * ((column + 1) / columns) ** 1.5:.2f}"/>')
+    return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {columns * size} '
+            f'{rows * size + 48}">{"".join(squares)}</svg>')
+
+
+def behind_the_title(drawing: str) -> str:
+    """Put a drawing behind the box with the key "top". On a phone it gets smaller and softer."""
+    source = f'url("data:image/svg+xml,{quote(drawing)}")'
+    return f"""<style>
+.st-key-top {{ position: relative; min-height: 190px; justify-content: center; gap: .2rem; }}
+.st-key-top::before {{ content: ""; position: absolute; inset: 0;
+                       background: {source} no-repeat right center / contain; }}
+.st-key-top > * {{ position: relative; }}
+@media (max-width: 800px) {{ .st-key-top::before {{ opacity: .45; }} }}
+</style>"""
+
+
+def icon(name: str, kind: str = "") -> str:
+    """A one-colour icon in our own HTML. In normal Streamlit text, write :material/name: instead.
+    The names: fonts.google.com/icons. The font comes with Streamlit."""
+    return f'<span class="icon {kind}" aria-hidden="true">{name}</span>'
+
+
+def card(name: str, what: str, rows: dict[str, str], colour: str, meter: float | None = None,
+         badges: str = "") -> str:
+    """One glowing card. meter = a chance from 0 to 1, drawn as a small bar.
+    badges = ready-made HTML from badges.py."""
     lines = "".join(f'<div class="row"><span>{escape(label)}</span><b>{escape(value)}</b></div>'
                     for label, value in rows.items())
     bar = ""
@@ -43,14 +126,15 @@ def card(name: str, what: str, rows: dict[str, str], colour: str, meter: float |
         fill = RED if colour == "red" else SILVER
         bar = (f'<div class="meter"><div style="width:{100 * meter:.0f}%;background:{fill}">'
                "</div></div>")
-    return (f'<div class="card {colour}"><div class="name">{escape(name)}</div>'
+    return (f'<div class="card {colour}"><div class="who">{badges}'
+            f'<div class="name">{escape(name)}</div></div>'
             f'<div class="what">{escape(what)}</div>{bar}{lines}</div>')
 
 
 def radio(says: list[str]) -> str:
     """The messages of the engineer, like the team radio on television."""
     lines = "".join(f'<div class="say">“{escape(text)}”</div>' for text in says)
-    return ('<div class="card silver"><div class="name">📻 Team radio</div>'
+    return ('<div class="card silver"><div class="name">' + icon("radio") + ' Team radio</div>'
             f'<div class="what">Your engineer (simulated)</div>{lines}</div>')
 
 
@@ -126,6 +210,21 @@ def duel_picture(move: str, gap_after: float, laps_between: int) -> str:
       {car(*first, pits, "pit1")}{car(*second, track, "road1")}
       {car(*second, pits, "pit2")}{car(*first, track, "road2")}
     </svg>"""
+
+
+def name_axis(table: pd.DataFrame, order: list[str]) -> alt.Y:
+    """The names on the left of a chart. With a column badge there is room for a small picture."""
+    room = alt.Undefined if "badge" not in table else 30
+    return alt.Y("name:N", sort=order, title=None,
+                 axis=alt.Axis(labelLimit=200, labelPadding=room))
+
+
+def name_badges(table: pd.DataFrame, names: alt.Y) -> list[alt.Chart]:
+    """One layer with the badges between the names and the chart (none without a column badge)."""
+    if "badge" not in table:
+        return []
+    return [alt.Chart(table).mark_image(width=20, height=20).encode(
+        x=alt.value(-16), y=names, url="badge:N", tooltip=alt.value(None))]
 
 
 def draw_chances(curve: pd.DataFrame, gap: float) -> alt.LayerChart:

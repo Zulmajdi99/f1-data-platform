@@ -10,7 +10,7 @@ import altair as alt
 import numpy as np
 import pandas as pd
 
-from f1platform import simulator
+from f1platform import badges, simulator
 from f1platform.dice import Dice
 from f1platform.driver_car import FOLDER
 from f1platform.teammates import load_results
@@ -87,7 +87,8 @@ def what_is_known(points: pd.DataFrame, after: int) -> dict:
 
 
 def chance_table(games: simulator.Games, before: simulator.Games | None = None,
-                 real: pd.Series | None = None, how_many: int = 6) -> pd.DataFrame:
+                 real: pd.Series | None = None, how_many: int = 6,
+                 teams: dict | None = None) -> pd.DataFrame:
     """The favourites, ready to show. before = the same games without the what-if upgrade."""
     table = games.table().head(how_many)
     name = WHO[games.who]
@@ -102,15 +103,17 @@ def chance_table(games: simulator.Games, before: simulator.Games | None = None,
                                     in zip(table["low"], table["high"], strict=True)]
     if real is not None:
         shown["Real end"] = table[name].map(real)
-    return shown
+    return badges.put_first(shown, table[name], games.who, teams)
 
 
-def one_game(games: simulator.Games, how_many: int = 5) -> pd.DataFrame:
+def one_game(games: simulator.Games, how_many: int = 5, teams: dict | None = None
+             ) -> pd.DataFrame:
     """The end of the first game: the champion on top."""
     order = np.argsort(games.rank[0])[:how_many]
-    return pd.DataFrame({"Place": range(1, len(order) + 1),
-                         "Name": [nice(one, games.who) for one in games.names[order]],
-                         "Points": games.end[0][order]})
+    shown = pd.DataFrame({"Place": range(1, len(order) + 1),
+                          "Name": [nice(one, games.who) for one in games.names[order]],
+                          "Points": games.end[0][order]})
+    return badges.put_first(shown, games.names[order], games.who, teams)
 
 
 # ---------- The picture ----------

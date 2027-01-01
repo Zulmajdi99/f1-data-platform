@@ -14,10 +14,29 @@ TYRE_COLOURS = {"SOFT": "#e5484d", "MEDIUM": "#f2c230", "HARD": "#d9d9d9"}
 BLUE = "#4c9be8"
 
 
+# The id of a track -> its proper name, short. A new track gets its id with capital letters.
+TRACKS = {
+    "albert_park": "Albert Park", "americas": "Circuit of the Americas",
+    "bahrain": "Sakhir", "baku": "Baku City Circuit", "catalunya": "Barcelona-Catalunya",
+    "hungaroring": "Hungaroring", "imola": "Imola", "interlagos": "Interlagos",
+    "istanbul": "Istanbul Park", "jeddah": "Jeddah Corniche", "losail": "Lusail",
+    "madring": "Madring", "marina_bay": "Marina Bay", "miami": "Miami Autodrome",
+    "monaco": "Circuit de Monaco", "monza": "Monza", "portimao": "Portimão",
+    "red_bull_ring": "Red Bull Ring", "ricard": "Paul Ricard",
+    "rodriguez": "Hermanos Rodríguez", "sepang": "Sepang", "shanghai": "Shanghai",
+    "silverstone": "Silverstone", "sochi": "Sochi Autodrom", "spa": "Spa-Francorchamps",
+    "suzuka": "Suzuka", "vegas": "Las Vegas Strip", "villeneuve": "Gilles Villeneuve",
+    "yas_marina": "Yas Marina", "zandvoort": "Zandvoort"}
+
+
+def track_name(circuit_id: str) -> str:
+    return TRACKS.get(circuit_id, circuit_id.replace("_", " ").title())
+
+
 def circuit_names(laps: pd.DataFrame) -> dict[str, str]:
-    """{"monza": "Italian Grand Prix (monza)"}, sorted by name, with the newest name."""
+    """{"monza": "Italian Grand Prix (Monza)"}, sorted by name, with the newest name."""
     newest = laps.sort_values(["season", "round"]).groupby("circuit_id")["race_name"].last()
-    return {circuit: f"{name} ({circuit})" for circuit, name in newest.sort_values().items()}
+    return {circuit: f"{name} ({track_name(circuit)})" for circuit, name in newest.sort_values().items()}
 
 
 def check_plan(circuit: Circuit, tyres: list[str], stop_laps: list[int]) -> str | None:

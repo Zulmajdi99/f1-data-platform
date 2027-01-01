@@ -9,6 +9,8 @@ import pandas as pd
 import streamlit as st
 
 from f1platform import (
+    badges,
+    diary_page,
     driver_car,
     engineer,
     forecast_page,
@@ -44,7 +46,21 @@ from f1platform.strategy import all_strategies, learn
 
 FIRST_LOCKED_SEASON = 2026      # the strategy tabs learned from 2021 to 2025, as in the exam
 
-st.set_page_config(page_title="F1 pit wall", page_icon="🏁", layout="wide")
+st.set_page_config(page_title="The pit wall", page_icon=":material/sports_score:", layout="wide")
+
+
+def section(title: str):
+    """A box with a thin border and a title. Use it like this: with section("The score"):"""
+    box = st.container(border=True)
+    box.subheader(title)
+    return box
+
+
+def show_names(table: pd.DataFrame, place=st) -> None:
+    """A table with small pictures: the badges in the first column, and a tick or a cross."""
+    picture = st.column_config.ImageColumn
+    place.dataframe(table, hide_index=True, width="stretch", height="content", column_config={
+        "Badge": picture("", width=40), "Right?": picture(width=60), "Better?": picture(width=60)})
 
 
 @st.cache_resource(show_spinner="Learning from the earlier races...")
@@ -108,21 +124,21 @@ def show_track(here: str, names: dict) -> None:
             st.write("**Most like this track:** " + ", ".join(alike))
         st.caption("One fast qualifying lap, seen from above. Blue = fast, red = medium, "
                    "yellow = slow. Hold the mouse on the track to see the speed.")
-    st.subheader("The three track families")
-    st.altair_chart(tracks.draw_families(table, here), width="stretch")
-    st.caption("How to read it: every dot is a track. More to the right = more fast corners. "
-               "Higher = more hard brakings. The ring is your track. The computer also used full "
-               "throttle and slow corners, so colours can overlap here. The family does not tell "
-               "you how fast the tyres wear: we tested that, and found no clear link.")
+    with section("The three track families"):
+        st.altair_chart(tracks.draw_families(table, here), width="stretch")
+        st.caption("How to read it: every dot is a track. More to the right = more fast corners. "
+                   "Higher = more hard brakings. The ring is your track. The computer also used full "
+                   "throttle and slow corners, so colours can overlap here. The family does not tell "
+                   "you how fast the tyres wear: we tested that, and found no clear link.")
     if table["turns"].notna().any():
-        st.subheader("Do more turns mean more hard braking?")
-        st.altair_chart(tracks.draw_families(table, here, "turns", "Turns per lap"),
-                        width="stretch")
-        most = table.loc[table["turns"].idxmax()]
-        st.caption(f"Not really. {most['track']} has the most turns ({most['turns']:.0f}), but "
-                   f"only {most['hard_braking']:.0f} hard brakings. A turn needs hard braking when "
-                   "it is slow and comes after a long straight. So the kind of turn matters more "
-                   "than the number.")
+        with section("Do more turns mean more hard braking?"):
+            st.altair_chart(tracks.draw_families(table, here, "turns", "Turns per lap"),
+                            width="stretch")
+            most = table.loc[table["turns"].idxmax()]
+            st.caption(f"Not really. {most['track']} has the most turns ({most['turns']:.0f}), but "
+                       f"only {most['hard_braking']:.0f} hard brakings. A turn needs hard braking when "
+                       "it is slow and comes after a long straight. So the kind of turn matters more "
+                       "than the number.")
 
 
 @st.cache_resource(show_spinner="Comparing teammates...")
@@ -163,72 +179,76 @@ def show_driver_or_car() -> None:
         "rating", ascending=False)
     teams = cars["constructor_id"].tolist()
 
-    st.subheader("Swap the seats")
-    # At the start: the best driver in their own car, against a driver of the best other car
-    top = drivers.iloc[0]
-    rival_car = next((team for team in teams if team != top["constructor_id"]), teams[0])
-    rivals = drivers.index[drivers["constructor_id"] == rival_car]
-    left, right = st.columns(2)
-    everyone = drivers["driver_id"].tolist()
-    rival = everyone[rivals[0]] if len(rivals) else everyone[0]
-    first = choose_seat(left, "A", everyone, teams, top["driver_id"], top["constructor_id"],
-                        season)
-    second = choose_seat(right, "B", everyone, teams, rival, rival_car, season)
-    result = driver_car.swap(data, season, first, second)
-    shown = []
-    for (driver, team), total, chance in [(first, result["first"], result["chance"]),
-                                          (second, result["second"], 1 - result["chance"])]:
-        car = f"in the {driver_car.team_name(team)}"
-        shown.append(look.card(driver_car.driver_name(driver), car, {
-            "The driver": f"{data.drivers.column(driver, season).mean():+.2f}%",
-            "The car": f"{cars.set_index('constructor_id')['rating'][team]:+.2f}%",
-            "Together": f"{total:+.2f}%",
-            "Chance to be the faster one": f"{chance:.0%}",
-        }, "red" if chance > 0.5 else "silver", chance))
-    st.html(look.cards(*shown))
-    faster, seconds = abs(result["gap"]), abs(result["gap"]) * 0.9
-    if first == second:
-        st.info("The same driver in the same car. Choose another driver or another car!")
-    else:
-        winner = first if result["gap"] > 0 else second
-        st.write(f"**{driver_car.driver_name(winner[0])}** in the "
-                 f"{driver_car.team_name(winner[1])} is faster by about **{faster:.2f}%**. "
-                 f"That is {seconds:.2f} seconds on a lap of 90 seconds.")
-        low, high = sorted([result["low"], result["high"]]
-                           if winner == first else [-result["high"], -result["low"]])
-        words = f"The range of this gap goes from {low:+.2f}% to {high:+.2f}%."
-        st.write(f"🤔 {words} It contains 0, so the model is **not sure**." if low <= 0
-                 else f"✅ {words} It stays above 0, so the model is **quite sure**.")
-    st.caption("How to read it: 0% is an average driver or an average car of this season, and higher "
-               "is faster. The model draws 4,000 possible worlds that fit the duels, and the chance "
-               "is the share of them in which this driver is faster over a whole season. It is "
-               "only as good as the model, and one single race has much more luck. We also do not "
-               "know how a driver gets used to a new car.")
+    with section("Swap the seats"):
+        # At the start: the best driver in their own car, against a driver of the best other car
+        top = drivers.iloc[0]
+        rival_car = next((team for team in teams if team != top["constructor_id"]), teams[0])
+        rivals = drivers.index[drivers["constructor_id"] == rival_car]
+        left, right = st.columns(2)
+        everyone = drivers["driver_id"].tolist()
+        rival = everyone[rivals[0]] if len(rivals) else everyone[0]
+        first = choose_seat(left, "A", everyone, teams, top["driver_id"], top["constructor_id"],
+                            season)
+        second = choose_seat(right, "B", everyone, teams, rival, rival_car, season)
+        result = driver_car.swap(data, season, first, second)
+        shown = []
+        for (driver, team), total, chance in [(first, result["first"], result["chance"]),
+                                              (second, result["second"], 1 - result["chance"])]:
+            car = f"in the {driver_car.team_name(team)}"
+            shown.append(look.card(driver_car.driver_name(driver), car, {
+                "The driver": f"{data.drivers.column(driver, season).mean():+.2f}%",
+                "The car": f"{cars.set_index('constructor_id')['rating'][team]:+.2f}%",
+                "Together": f"{total:+.2f}%",
+                "Chance to be the faster one": f"{chance:.0%}",
+            }, "red" if chance > 0.5 else "silver", chance,
+                badges.driver_image(driver, team) + badges.team_image(team)))
+        st.html(look.cards(*shown))
+        faster, seconds = abs(result["gap"]), abs(result["gap"]) * 0.9
+        if first == second:
+            st.info("The same driver in the same car. Choose another driver or another car!")
+        else:
+            winner = first if result["gap"] > 0 else second
+            st.write(f"**{driver_car.driver_name(winner[0])}** in the "
+                     f"{driver_car.team_name(winner[1])} is faster by about **{faster:.2f}%**. "
+                     f"That is {seconds:.2f} seconds on a lap of 90 seconds.")
+            low, high = sorted([result["low"], result["high"]]
+                               if winner == first else [-result["high"], -result["low"]])
+            words = f"The range of this gap goes from {low:+.2f}% to {high:+.2f}%."
+            st.write(f":material/help: {words} It contains 0, so the model is **not sure**." if low <= 0
+                     else f":material/check_circle: {words} It stays above 0, so the model is **quite sure**.")
+        st.caption("How to read it: 0% is an average driver or an average car of this season, and higher "
+                   "is faster. The model draws 4,000 possible worlds that fit the duels, and the chance "
+                   "is the share of them in which this driver is faster over a whole season. It is "
+                   "only as good as the model, and one single race has much more luck. We also do not "
+                   "know how a driver gets used to a new car.")
 
-    st.subheader(f"The drivers of {season}, without the car")
-    drivers["name"] = drivers["driver_id"].map(driver_car.driver_name)
-    chosen = [driver_car.driver_name(first[0]), driver_car.driver_name(second[0])]
-    st.altair_chart(driver_car.draw_ratings(
-        drivers, chosen, "Faster than an average driver in the same car, in %"), width="stretch")
-    st.caption("How to read it: the dot is our estimate and the line is the range. If two lines "
-               "overlap a lot, we cannot say who is better. Red = the drivers that you chose. "
-               + ("We tested this by hiding duels: in qualifying the chain picked the faster "
-                  "teammate 14 of 21 times, so be careful with it." if kind == "Qualifying" else
-                  "We tested this by hiding duels: in the race the chain picked the faster "
-                  "teammate 17 of 19 times."))
+    with section(f"The drivers of {season}, without the car"):
+        drivers["name"] = drivers["driver_id"].map(driver_car.driver_name)
+        drivers["badge"] = [badges.driver_badge(row.driver_id, row.constructor_id)
+                            for row in drivers.itertuples()]
+        chosen = [driver_car.driver_name(first[0]), driver_car.driver_name(second[0])]
+        st.altair_chart(driver_car.draw_ratings(
+            drivers, chosen, "Faster than an average driver in the same car, in %"), width="stretch")
+        st.caption("How to read it: the dot is our estimate and the line is the range. If two lines "
+                   "overlap a lot, we cannot say who is better. Red = the drivers that you chose. "
+                   + ("We tested this by hiding duels: in qualifying the chain picked the faster "
+                      "teammate 14 of 21 times, so be careful with it." if kind == "Qualifying" else
+                      "We tested this by hiding duels: in the race the chain picked the faster "
+                      "teammate 17 of 19 times."))
 
-    st.subheader(f"The cars of {season}, without the driver")
-    cars = cars.assign(name=cars["constructor_id"].map(driver_car.team_name))
-    st.altair_chart(driver_car.draw_ratings(
-        cars, [driver_car.team_name(first[1]), driver_car.team_name(second[1])],
-        "Faster than an average car, in %"), width="stretch")
+    with section(f"The cars of {season}, without the driver"):
+        cars = cars.assign(name=cars["constructor_id"].map(driver_car.team_name),
+                           badge=cars["constructor_id"].map(badges.team_badge))
+        st.altair_chart(driver_car.draw_ratings(
+            cars, [driver_car.team_name(first[1]), driver_car.team_name(second[1])],
+            "Faster than an average car, in %"), width="stretch")
 
-    st.subheader("So: driver or car?")
-    times = driver_car.car_against_driver(data, season)
-    st.write(f"In {season}, the cars were **{times:.1f} times** as far apart as the drivers.")
-    st.altair_chart(driver_car.draw_spread(data), width="stretch")
-    st.caption("How to read it: a longer bar = bigger differences. All these drivers are among the "
-               "best in the world, so of course they are close together.")
+    with section("So: driver or car?"):
+        times = driver_car.car_against_driver(data, season)
+        st.write(f"In {season}, the cars were **{times:.1f} times** as far apart as the drivers.")
+        st.altair_chart(driver_car.draw_spread(data), width="stretch")
+        st.caption("How to read it: a longer bar = bigger differences. All these drivers are among the "
+                   "best in the world, so of course they are close together.")
 
 
 @st.cache_resource(show_spinner="Adding up the points...")
@@ -321,40 +341,40 @@ def show_title_fight() -> None:
                "When two lines cross at the top, the lead changes hands. Decided = nobody can "
                "catch the leader any more, even with all the points that are left.")
 
-    st.subheader("What if a result were different?")
-    changed = choose_change(points, season)
-    st.button("↺ Back to the start", on_click=forget_change, key="title_reset")
-    if changed is not None:
-        result = title_page.compare_table(points, changed, who)
-        champion, gap = result["Name"][0], result["Points"][0] - result["Points"][1]
-        words = (f"by {gap:g} points" if gap != 1 else "by 1 point") if gap else "on wins"
-        if champion == order[0]:
-            st.write(f"✅ **{champion}** is still the champion, {words}.")
-        else:
-            st.write(f"🔄 The points now say **{champion}** is the champion, {words}!")
-        st.dataframe(result, hide_index=True, width="stretch")
-    st.caption("This is only counting, not a prediction. In real life the other drivers would have "
-               "raced differently too. If a driver is taken out, everybody behind moves up one "
-               "place. The point for the fastest lap (until 2024) stays with the driver who won it.")
+    with section("What if a result were different?"):
+        changed = choose_change(points, season)
+        st.button(":material/restart_alt: Back to the start", on_click=forget_change, key="title_reset")
+        if changed is not None:
+            result = title_page.compare_table(points, changed, who, badges.teams_of(points))
+            champion, gap = result["Name"][0], result["Points"][0] - result["Points"][1]
+            words = (f"by {gap:g} points" if gap != 1 else "by 1 point") if gap else "on wins"
+            if champion == order[0]:
+                st.write(f":material/check_circle: **{champion}** is still the champion, {words}.")
+            else:
+                st.write(f":material/autorenew: The points now say **{champion}** is the champion, {words}!")
+            show_names(result)
+        st.caption("This is only counting, not a prediction. In real life the other drivers would have "
+                   "raced differently too. If a driver is taken out, everybody behind moves up one "
+                   "place. The point for the fastest lap (until 2024) stays with the driver who won it.")
 
-    st.subheader(f"The biggest surprises of {season}")
-    if season not in set(drives["season"]):
-        st.info("Our model needs earlier seasons to learn from, so the surprises start in "
-                f"{drives['season'].min()}.")
-    else:
-        for column, title, worst in zip(st.columns(2), ["Better than expected",
-                                                        "Worse than expected"], [False, True],
-                                        strict=True):
-            column.markdown(f"**{title}**")
-            column.dataframe(title_page.surprise_table(drives, season, worst), hide_index=True,
-                             width="stretch")
-        st.caption("Expected = the place that our model guessed before the start. Surprise = "
-                   "expected minus finished, so +7 = 7 places better. Only cars that reached the "
-                   "finish count.")
-    st.subheader("Does momentum exist?")
-    st.write("We tested it: do the last 3 races help to guess the next one, if we already know the "
-             "season so far? A tiny bit, only **0.009 places**. And if we also know the form of "
-             "the team, the form of the driver adds nothing. So \"on a roll\" is mostly the car.")
+    with section(f"The biggest surprises of {season}"):
+        if season not in set(drives["season"]):
+            st.info("Our model needs earlier seasons to learn from, so the surprises start in "
+                    f"{drives['season'].min()}.")
+        else:
+            for column, title, worst in zip(st.columns(2), ["Better than expected",
+                                                            "Worse than expected"], [False, True],
+                                            strict=True):
+                column.markdown(f"**{title}**")
+                show_names(title_page.surprise_table(drives, season, worst,
+                                                     teams=badges.teams_of(points)), column)
+            st.caption("Expected = the place that our model guessed before the start. Surprise = "
+                       "expected minus finished, so +7 = 7 places better. Only cars that reached the "
+                       "finish count.")
+    with section("Does momentum exist?"):
+        st.write("We tested it: do the last 3 races help to guess the next one, if we already know the "
+                 "season so far? A tiny bit, only **0.009 places**. And if we also know the form of "
+                 "the team, the form of the driver adds nothing. So \"on a roll\" is mostly the car.")
 
 
 @st.cache_resource(show_spinner="Opening the simulator...")
@@ -415,35 +435,35 @@ def show_simulator() -> None:
     real = None
     if st.toggle("Show what really happened", key="sim_real"):
         real = points.groupby(title_page.WHO[who])["points"].sum()
-    st.dataframe(simulator_page.chance_table(games, before, real), hide_index=True,
-                 width="stretch")
+    driver_teams = badges.teams_of(points[points["round"] <= after])
+    show_names(simulator_page.chance_table(games, before, real, teams=driver_teams))
     st.caption("How to read it: 30% = champion in 1,500 of the 5,000 games. We tested this on old "
                "seasons: when it said about 30%, it happened in about 30% of the cases. But there "
                "were only 14 champions, so it is an estimate and not a proof. The range of the "
                "points is a little too narrow: the real end was inside in 93% of the cases.")
 
-    st.subheader("🎲 Throw one season")
-    st.button("Throw the dice", on_click=throw_one_season, key="sim_button")
-    throw = st.session_state.get("sim_throw", 0)
-    if throw:
-        upgrade = {team: change} if change else None
-        game = simulator_page.one_game(simulator_page.play(tables, season, after, upgrade, 1,
-                                                           seed=throw)[who])
-        st.write(f"Season number {throw}: **{game['Name'][0]}** is the champion!")
-        st.dataframe(game, hide_index=True, width="stretch")
-        st.caption("This is one possible end. Throw again, and it can be somebody else.")
+    with section(":material/casino: Throw one season"):
+        st.button("Throw the dice", on_click=throw_one_season, key="sim_button")
+        throw = st.session_state.get("sim_throw", 0)
+        if throw:
+            upgrade = {team: change} if change else None
+            thrown = simulator_page.play(tables, season, after, upgrade, 1, seed=throw)[who]
+            game = simulator_page.one_game(thrown, teams=driver_teams)
+            st.write(f"Season number {throw}: **{game['Name'][0]}** is the champion!")
+            show_names(game)
+            st.caption("This is one possible end. Throw again, and it can be somebody else.")
 
-    st.subheader(f"The whole story of {season}")
-    story, top = simulator_page.story_lines(tables, season, who)
-    chosen = st.multiselect("Lines in the picture", sorted(story["name"].unique(), key=str.lower),
-                            default=top, max_selections=len(title_page.COLOURS),
-                            key=f"sim_lines_{who}_{season}")
-    if chosen:
-        st.altair_chart(simulator_page.draw_story(story, chosen, after), width="stretch")
-    st.caption("How to read it: after every round we played the rest again, without your what-if "
-               "upgrade. The dashed line is the round where you stand. A comeback is hard to see "
-               "before it starts: after round 15 of 2025 Verstappen had less than 1%, and he "
-               "missed the title by 2 points.")
+    with section(f"The whole story of {season}"):
+        story, top = simulator_page.story_lines(tables, season, who)
+        chosen = st.multiselect("Lines in the picture", sorted(story["name"].unique(), key=str.lower),
+                                default=top, max_selections=len(title_page.COLOURS),
+                                key=f"sim_lines_{who}_{season}")
+        if chosen:
+            st.altair_chart(simulator_page.draw_story(story, chosen, after), width="stretch")
+        st.caption("How to read it: after every round we played the rest again, without your what-if "
+                   "upgrade. The dashed line is the round where you stand. A comeback is hard to see "
+                   "before it starts: after round 15 of 2025 Verstappen had less than 1%, and he "
+                   "missed the title by 2 points.")
 
 
 def show_forecast() -> None:
@@ -471,35 +491,77 @@ def show_forecast() -> None:
                "them. The number is the chance to be champion. Real seasons surprise us more: in "
                "the test the real points were on the line in only 85% of the cases.")
     what_if = st.toggle("What if only the second half of 2026 counts?", key="next_half")
-    st.dataframe(forecast_page.chance_table(table, what_if), hide_index=True, width="stretch")
+    show_names(forecast_page.chance_table(table, what_if))
     if what_if:
         st.caption("Verstappen was much stronger after round 11 of 2026. This is a what-if: we did "
                    "not test if the second half says more about the next season.")
 
-    st.subheader("🤝 Your bet")
-    drivers, teams = forecast_page.pick_boxes(tables)
-    top_driver, top_team = (forecast_page.choose(tables, one)["id"][0] for one in
-                            ("drivers", "teams"))
-    left, right = st.columns(2)
-    driver = left.selectbox("Drivers' champion", list(drivers), format_func=drivers.get,
-                            index=list(drivers).index(top_driver), key="next_driver")
-    team = right.selectbox("Teams' champion", list(teams), format_func=teams.get,
-                           index=list(teams).index(top_team), key="next_team")
-    pick = forecast_page.your_pick(tables, driver, team)
-    boxes = st.columns(3)
-    boxes[0].metric(drivers[driver], forecast_page.percent(pick["driver"]))
-    boxes[1].metric(teams[team], forecast_page.percent(pick["team"]))
-    boxes[2].metric("Both in the same season", forecast_page.percent(pick["both"]))
-    st.caption("Car and driver go together: if a driver wins the title, their team often wins "
-               "too. So two picks from different teams come true together less often.")
+    with section(":material/handshake: Your bet"):
+        drivers, teams = forecast_page.pick_boxes(tables)
+        top_driver, top_team = (forecast_page.choose(tables, one)["id"][0] for one in
+                                ("drivers", "teams"))
+        left, right = st.columns(2)
+        driver = left.selectbox("Drivers' champion", list(drivers), format_func=drivers.get,
+                                index=list(drivers).index(top_driver), key="next_driver")
+        team = right.selectbox("Teams' champion", list(teams), format_func=teams.get,
+                               index=list(teams).index(top_team), key="next_team")
+        pick = forecast_page.your_pick(tables, driver, team)
+        boxes = st.columns(3)
+        boxes[0].metric(drivers[driver], forecast_page.percent(pick["driver"]))
+        boxes[1].metric(teams[team], forecast_page.percent(pick["team"]))
+        boxes[2].metric("Both in the same season", forecast_page.percent(pick["both"]))
+        st.caption("Car and driver go together: if a driver wins the title, their team often wins "
+                   "too. So two picks from different teams come true together less often.")
 
-    st.subheader("Would this have worked before?")
-    old, right_ones, many = forecast_page.old_seasons(tables, who)
-    st.write(f"We stood before every old season and used only what we knew then. Our favourite won "
-             f"**{right_ones} of {many}** times.")
-    st.dataframe(old, hide_index=True, width="stretch", height="content")
-    st.caption("The biggest surprises came with big new rules, in 2014 and 2026. The engine rules "
-               "change a little in 2027 too, and the computer does not know that.")
+    with section("Would this have worked before?"):
+        old, right_ones, many = forecast_page.old_seasons(tables, who)
+        st.write(f"We stood before every old season and used only what we knew then. Our favourite won "
+                 f"**{right_ones} of {many}** times.")
+        show_names(old)
+        st.caption("The biggest surprises came with big new rules, in 2014 and 2026. The engine rules "
+                   "change a little in 2027 too, and the computer does not know that.")
+
+
+def show_diary() -> None:
+    """What we wrote before the races, and how it went. Nothing here can change the diary."""
+    pages = diary_page.read_pages()
+    if not pages:
+        st.info("The diary is still empty. Write page 1 with: python -m f1platform diary")
+        return
+    results = diary_page.read_results()
+    teams = diary_page.teams_now(results)
+    st.write("**Write first, race later.** Every page is written before the next race, and nobody "
+             "can change it after that.")
+    st.html(diary_page.seal(pages))
+
+    with section(":material/handshake: The bets"):
+        st.html(diary_page.bet_cards(pages[0], results, teams))
+
+    with section("What the computer wrote"):
+        numbers = [page["page"] for page in reversed(pages)]
+        number = numbers[0]
+        if len(numbers) > 1:
+            number = st.selectbox("Page", numbers, key="diary_page",
+                                  format_func=lambda one: diary_page.page_name(pages[one - 1]))
+        page = pages[number - 1]
+        for column, (title, bars) in zip(st.columns(2, gap="large"),
+                                         diary_page.chances(page, teams).items(), strict=True):
+            column.write(f"**{title}**")
+            column.html(bars)
+        st.caption("How to read it: a longer bar = a bigger chance. Page 1 is the forecast of 2027, "
+                   "which is only for fun.")
+
+    with section(":material/sports_score: The score"):
+        scores = diary_page.score_table(pages, results)
+        if scores.empty:
+            st.info("No score yet. After round 3 we write the podium chances for every next race, and "
+                    "after that race you see here how good they were.")
+            return
+        won = int((scores["Our miss"] < scores["Simple rule"]).sum())
+        st.metric("Better than the simple rule", f"{won} of {len(scores)} races")
+        show_names(scores)
+        st.caption("How to read it: a miss of 0 is perfect, and lower is better. The simple rule says: "
+                   "your podium chance is your share of podiums so far this season.")
 
 
 def choose_plan(race_laps: int, name: str) -> tuple[list[str], list[int]]:
@@ -537,11 +599,11 @@ def show_result(replay, plans, label: str, game: dict) -> None:
     place = 1 + len(drivers) - beaten
     words = f"Your strategy is number {place} of {len(drivers) + 1}"
     if beaten >= len(drivers) * 0.75:
-        st.success(f"## 🏆 {words}!\nYou beat {beaten} of the {len(drivers)} real strategies.")
+        st.success(f"## :material/trophy: {words}!\nYou beat {beaten} of the {len(drivers)} real strategies.")
     elif beaten >= len(drivers) * 0.4:
-        st.info(f"## 👍 {words}\nYou beat {beaten} of the {len(drivers)} real strategies.")
+        st.info(f"## :material/thumb_up: {words}\nYou beat {beaten} of the {len(drivers)} real strategies.")
     else:
-        st.warning(f"## 🔧 {words}\nYou beat {beaten} of the {len(drivers)} real strategies.")
+        st.warning(f"## :material/build: {words}\nYou beat {beaten} of the {len(drivers)} real strategies.")
     st.write(f"You were **{against}** than the computer.")
 
     podium = drivers[drivers["finish_position"] <= 3].sort_values("finish_position")
@@ -559,27 +621,44 @@ def show_result(replay, plans, label: str, game: dict) -> None:
     st.altair_chart(draw_stints(stints(shown, replay.real.race_laps), replay.real.race_laps),
                     width="stretch")
     out = sorted(replay.safety_laps)
-    st.write("🚨 Slow laps behind a safety car: " + (", ".join(map(str, out)) if out else "none"))
+    st.write(":material/car_crash: Slow laps behind a safety car: "
+             + (", ".join(map(str, out)) if out else "none"))
     st.caption("How to read it: +5.0 s = this strategy loses 5 seconds against the best one here, "
                "if everybody drives the same car. P1, P2 and P3 are the real podium. A fast car can "
                "win with a slow strategy, so the winner is not always on top.")
 
 
+def show_footer() -> None:
+    """Formula 1 asks for these words in the footer of an unofficial website. Do not change them:
+    https://www.formula1.com/en/toolbar/guidelines.html"""
+    st.caption("This website is unofficial and is not associated in any way with the Formula 1 "
+               "companies. F1, FORMULA ONE, FORMULA 1, FIA FORMULA ONE WORLD CHAMPIONSHIP, GRAND "
+               "PRIX and related marks are trade marks of Formula One Licensing B.V.")
+
+
 st.html(look.STYLE)
-st.title("The :red[pit wall]")
+st.html(look.behind_the_title(look.chequered_flag()))
+with st.container(key="top"):
+    st.title("The :red[pit wall]")
+    st.html('<div class="fan">Race strategy, title fights and predictions, '
+            'built from real race data</div>')
 try:
     names, known, luck, duels = learn_once()
 except FileNotFoundError:
     st.error("The lap table is missing. Run this first: python -m f1platform features")
+    show_footer()
     st.stop()
 
 race_group, teams_group, season_group = st.tabs(
-    ["🏁 One race", "👥 Against the teams", "🏆 The season"])
+    [":material/sports_score: One race", ":material/headset_mic: Against the teams",
+     ":material/trophy: The season"])
 
 # ---------- The season ----------
 
-driver_tab, title_tab, season_tab, next_tab = season_group.tabs(
-    ["🏎️ Driver or car?", "👑 Title fight", "🔮 Simulator", "🔭 2027 forecast"])
+driver_tab, title_tab, season_tab, next_tab, diary_tab = season_group.tabs(
+    [":material/sports_motorsports: Driver or car?", ":material/leaderboard: Title fight",
+     ":material/memory: Simulator", ":material/query_stats: 2027 forecast",
+     ":material/menu_book: Diary"])
 
 with driver_tab:
     show_driver_or_car()
@@ -592,6 +671,9 @@ with season_tab:
 
 with next_tab:
     show_forecast()
+
+with diary_tab:
+    show_diary()
 
 # ---------- Against the teams ----------
 
@@ -608,7 +690,7 @@ with teams_group:
                  "what happened. Then see if you beat the real teams.")
         one, two = st.columns([3, 1], vertical_alignment="bottom")
         label = one.selectbox("Old race", labels, key="old_race")
-        two.button("🎲 Surprise me", on_click=random_race, args=[labels], width="stretch")
+        two.button(":material/shuffle: Surprise me", on_click=random_race, args=[labels], width="stretch")
         race = races.loc[label]
         replay = make_replay(old_laps, race, *learn_before(int(race["season"])))
         game = st.session_state.get("game", {})
@@ -626,7 +708,7 @@ with teams_group:
             problem = check_plan(replay.before, tyres, stop_laps)
             if problem:
                 st.warning(problem)
-            if st.button("🚦 Start the race", type="primary", disabled=bool(problem)):
+            if st.button(":material/play_arrow: Start the race", type="primary", disabled=bool(problem)):
                 question = next_question(replay, tyres, stop_laps)
                 game.update(tyres=tyres, stop_laps=stop_laps, question=question,
                             stage="question" if question else "done")
@@ -634,10 +716,10 @@ with teams_group:
         elif game["stage"] == "question":
             lap, changed = game["question"]
             planned = next(stop for stop in game["stop_laps"] if stop > lap)
-            st.error(f"## 🚨 Lap {lap}: a safety car!\nYour next stop is planned on lap "
+            st.error(f"## :material/car_crash: Lap {lap}: a safety car!\nYour next stop is planned on lap "
                      f"{planned}. A stop now is about {replay.luck.saved:.1f} seconds cheaper.")
             now, wait = st.columns(2)
-            if now.button("📻 Box now!", type="primary", width="stretch"):
+            if now.button(":material/radio: Box now!", type="primary", width="stretch"):
                 game.update(stop_laps=changed, stage="done")
                 st.rerun()
             if wait.button("Stay out", width="stretch"):
@@ -651,10 +733,10 @@ with teams_group:
                 game["stage"] = "plan"
                 st.rerun()
         if st.session_state.get("scores"):
-            st.subheader("Your season")
-            st.dataframe(pd.DataFrame(st.session_state["scores"]).T, width="stretch")
-            st.caption("Only your first try of every race counts. After that you know the answer! "
-                       "Refresh the page to start a new season.")
+            with section("Your season"):
+                st.dataframe(pd.DataFrame(st.session_state["scores"]).T, width="stretch")
+                st.caption("Only your first try of every race counts. After that you know the answer! "
+                           "Refresh the page to start a new season.")
 
 # ---------- One race: choose a race, and play with "what if" ----------
 
@@ -674,7 +756,7 @@ with race_group:
     race_laps = boxes[3].slider("Laps in the race", 20, 90, key=f"laps_{here}")
     start_tyre = boxes[4].selectbox("Start on", ["Any tyre", *DRY], key=f"start_{here}")
     changed = (stop_cost, wear, race_laps, start_tyre) != tuple(usual.values())
-    st.button("↺ Back to the real values", on_click=st.session_state.update, args=[usual],
+    st.button(":material/restart_alt: Back to the real values", on_click=st.session_state.update, args=[usual],
               disabled=not changed, key="reset")
 
 circuit = engineer.other_length(
@@ -687,13 +769,15 @@ if start_tyre != "Any tyre" and not table.empty:
     table = engineer.start_on(table, circuit.race_laps, start_tyre)
 if table.empty:
     race_group.warning("No sensible strategy for this race. Change one of the boxes.")
+    show_footer()
     st.stop()
 best = table.iloc[0]
 best_tyres = best["tyres"].split(" - ")
 
 (plan_tab, engineer_tab, track_tab, duel_tab, radio_tab, luck_tab, game_tab) = race_group.tabs(
-    ["📋 Best plan", "🔧 Engineer", "🗺️ Track", "⚔️ Undercut", "🚨 Safety car!", "🎲 2,000 races",
-     "🎮 Beat the computer"])
+    [":material/view_timeline: Best plan", ":material/tire_repair: Engineer", ":material/route: Track",
+     ":material/swap_vert: Undercut", ":material/car_crash: Safety car!",
+     ":material/bar_chart: 2,000 races", ":material/computer: Beat the computer"])
 
 # ---------- 1. The best plan ----------
 
@@ -721,22 +805,22 @@ with track_tab:
 # ---------- The engineer's corner ----------
 
 with engineer_tab:
-    st.subheader("How fast is every tyre?")
-    st.altair_chart(engineer.draw_tyres(engineer.tyre_curves(circuit)), width="stretch")
-    facts = []
-    for soft, hard in [("SOFT", "MEDIUM"), ("MEDIUM", "HARD")]:
-        until = engineer.faster_until(circuit, soft, hard)
-        facts.append(f"{soft} is faster than {hard} for the first **{until} laps**."
-                     if until is not None else f"{soft} is never faster than {hard}.")
-    st.write(" ".join(facts))
-    st.caption("How to read it: lower = faster. 0 is a new MEDIUM. Every line goes up, because "
-               "tyres get slower with every lap. A line stops where teams almost never drive "
-               "longer. This is the wear that you see in the lap times.")
-    st.subheader("Which tracks eat the most tyres?")
-    st.altair_chart(engineer.draw_tracks(engineer.hungry_tracks(known, names), here),
-                    width="stretch")
-    st.caption("Red is the track that you chose. The sliders do not change this chart. It "
-               "measures the track and the tyres that Pirelli brought there together.")
+    with section("How fast is every tyre?"):
+        st.altair_chart(engineer.draw_tyres(engineer.tyre_curves(circuit)), width="stretch")
+        facts = []
+        for soft, hard in [("SOFT", "MEDIUM"), ("MEDIUM", "HARD")]:
+            until = engineer.faster_until(circuit, soft, hard)
+            facts.append(f"{soft} is faster than {hard} for the first **{until} laps**."
+                         if until is not None else f"{soft} is never faster than {hard}.")
+        st.write(" ".join(facts))
+        st.caption("How to read it: lower = faster. 0 is a new MEDIUM. Every line goes up, because "
+                   "tyres get slower with every lap. A line stops where teams almost never drive "
+                   "longer. This is the wear that you see in the lap times.")
+    with section("Which tracks eat the most tyres?"):
+        st.altair_chart(engineer.draw_tracks(engineer.hungry_tracks(known, names), here),
+                        width="stretch")
+        st.caption("Red is the track that you chose. The sliders do not change this chart. It "
+                   "measures the track and the tyres that Pirelli brought there together.")
 
 # ---------- 2. Undercut or overcut ----------
 
@@ -788,7 +872,7 @@ with game_tab:
         st.altair_chart(draw_stints(stints(mine, circuit.race_laps), circuit.race_laps),
                         width="stretch")
         if slower < 0.05:
-            st.success("Perfect! You are as fast as the computer. 🏆")
+            st.success("Perfect! You are as fast as the computer. :material/trophy:")
         elif slower < 2:
             st.success(f"Very good! Only {slower:.1f} seconds slower than the computer.")
         else:
@@ -804,13 +888,13 @@ with radio_tab:
     safety_car = st.toggle("A safety car is out", key="safety_car")
     call, win = radio_call(circuit, luck, best_tyres, lap, safety_car)
     if call == "box":
-        st.success(f"## 📻 Box, box!\nStopping now wins {win:.1f} seconds against waiting.")
+        st.success(f"## :material/radio: Box, box!\nStopping now wins {win:.1f} seconds against waiting.")
     elif call == "stay out":
-        st.info(f"## 📻 Stay out!\nStopping now loses {-win:.1f} seconds against waiting.")
+        st.info(f"## :material/radio: Stay out!\nStopping now loses {-win:.1f} seconds against waiting.")
     elif call == "last chance":
-        st.success("## 📻 Box, box!\nThis is the last lap that these tyres can do.")
+        st.success("## :material/radio: Box, box!\nThis is the last lap that these tyres can do.")
     elif call == "too early":
-        st.info("## 📻 Stay out!\nToo early: the next tyres cannot reach the finish.")
+        st.info("## :material/radio: Stay out!\nToo early: the next tyres cannot reach the finish.")
     else:
         st.warning("Too late: teams almost never drive these tyres for so long.")
     says = engineer.radio_messages(circuit, luck, best_tyres, best["stop_laps"], lap, safety_car)
@@ -826,17 +910,18 @@ with luck_tab:
     st.caption("How to read it: we drive the race 2,000 times, with safety cars, tyre wear and pit "
                "stops drawn from real earlier races. A longer bar = wins more often. The chances "
                "are a bit too sure of themselves, so use them to compare, not to bet.")
-    st.subheader("How risky is every strategy?")
-    st.altair_chart(engineer.draw_risk(engineer.risk_table(played).head(6)), width="stretch")
-    st.caption("How to read it: the red dot is a usual day. The line goes from a good day (left) to "
-               "a bad day (right), and 8 of 10 races are on the line. A short line = a safe "
-               "strategy, a long line = a gamble. The starting tyre does not change this tab.")
-    shown = result.head(6).rename(columns={
-        "wins": "Wins (%)", "usually_behind": "Average seconds behind the winner",
-        "bad_day": "Seconds behind on a bad day (worst 1 in 10)"})
-    st.dataframe(shown.round(1), width="stretch")
+    with section("How risky is every strategy?"):
+        st.altair_chart(engineer.draw_risk(engineer.risk_table(played).head(6)), width="stretch")
+        st.caption("How to read it: the red dot is a usual day. The line goes from a good day (left) to "
+                   "a bad day (right), and 8 of 10 races are on the line. A short line = a safe "
+                   "strategy, a long line = a gamble. The starting tyre does not change this tab.")
+        shown = result.head(6).rename(columns={
+            "wins": "Wins (%)", "usually_behind": "Average seconds behind the winner",
+            "bad_day": "Seconds behind on a bad day (worst 1 in 10)"})
+        st.dataframe(shown.round(1), width="stretch")
 
 st.divider()
 st.caption("The strategies are learned from the dry races of 2021 to 2025, without rain and traffic. "
            "\"Driver or car?\" and \"Title fight\" use 2021 to 2026, and "
            "\"Simulator\" plays 2022 to 2026. \"2027 forecast\" learns from 2010 to 2026.")
+show_footer()

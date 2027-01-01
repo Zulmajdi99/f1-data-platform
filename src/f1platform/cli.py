@@ -555,7 +555,7 @@ def run_diary(args: argparse.Namespace) -> int:
                        "python -m f1platform forecast")
         return 1
     except ValueError as error:
-        report_problem(f"\n{error}")
+        report_problem(f"\nNo new page: {error}")
         return 1
     print(f"Page {page['page']} is written in {diary.book()}\n"
           f"Written at:  {page['written_at']}\nFingerprint: {page['fingerprint'][:16]}...\n"

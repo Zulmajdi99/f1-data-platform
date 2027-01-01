@@ -9,7 +9,7 @@ saves two small tables, and the page only reads those.
 import altair as alt
 import pandas as pd
 
-from f1platform import what_if
+from f1platform import badges, what_if
 from f1platform.driver_car import FOLDER, driver_name, team_name
 from f1platform.look import RED, SILVER
 from f1platform.silver import read_silver
@@ -112,25 +112,28 @@ def change(points: pd.DataFrame, how: str, round_: int | None = None, event: str
     return what_if.without_sprints(points)
 
 
-def compare_table(real: pd.DataFrame, changed: pd.DataFrame, who: str) -> pd.DataFrame:
+def compare_table(real: pd.DataFrame, changed: pd.DataFrame, who: str,
+                  teams: dict | None = None) -> pd.DataFrame:
     """The top 5 of the what-if championship, ready to show."""
     both = what_if.compare(real, changed, who)
-    return pd.DataFrame({"Place": both["rank_what_if"],
-                         "Name": both[WHO[who]].map(lambda name: nice(name, who)),
-                         "Points": both["total_what_if"], "Real points": both["total_real"],
-                         "Difference": both["difference"], "Real place": both["rank_real"]})
+    shown = pd.DataFrame({"Place": both["rank_what_if"],
+                          "Name": both[WHO[who]].map(lambda name: nice(name, who)),
+                          "Points": both["total_what_if"], "Real points": both["total_real"],
+                          "Difference": both["difference"], "Real place": both["rank_real"]})
+    return badges.put_first(shown, both[WHO[who]], who, teams)
 
 
 # ---------- Surprises ----------
 
 
 def surprise_table(drives: pd.DataFrame, season: int, worst: bool = False,
-                   how_many: int = 5) -> pd.DataFrame:
+                   how_many: int = 5, teams: dict | None = None) -> pd.DataFrame:
     """The biggest surprises of one season, ready to show."""
     here = drives[drives["season"] == season].sort_values("surprise", ascending=worst)
     here = here.head(how_many).reset_index(drop=True)
-    return pd.DataFrame({"Driver": here["driver_id"].map(driver_name),
-                         "Race": here["race_name"].str.replace(" Grand Prix", ""),
-                         "Expected": here["expected_place"].round(1),
-                         "Finished": here["finish_position"].astype(int),
-                         "Surprise": here["surprise"].round(1)})
+    shown = pd.DataFrame({"Driver": here["driver_id"].map(driver_name),
+                          "Race": here["race_name"].str.replace(" Grand Prix", ""),
+                          "Expected": here["expected_place"].round(1),
+                          "Finished": here["finish_position"].astype(int),
+                          "Surprise": here["surprise"].round(1)})
+    return badges.put_first(shown, here["driver_id"], "drivers", teams)

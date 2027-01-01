@@ -6,12 +6,13 @@ An end-to-end Formula 1 data platform, built step by step. It downloads race dat
 public sources, keeps every raw response, checks the quality, and turns it into clean tables that
 can be queried with SQL. The clean tables are loaded into a PostgreSQL star schema. Airflow runs
 the whole pipeline every week during the F1 season, every run is written in a logbook, and a
-failure sends an email. Machine learning models predict the race, and a strategy simulator finds
-the best pit stops.
+failure sends an email. Machine learning models predict the race, a strategy simulator finds the
+best pit stops, and a championship simulator plays the rest of the season.
 
 ## 🏁 [Try it live: the pit wall](https://dee-pit-wall.streamlit.app/)
 
 Choose a Grand Prix, change the rules of the race, and try to beat the strategies of the real teams.
+Put any driver in any car, play the title fight again, and read the sealed predictions for 2027.
 Nothing to install. If the page is asleep, one click wakes it up.
 
 [![The pit wall: the map of Monza, coloured by speed](docs/pit_wall.png)](https://dee-pit-wall.streamlit.app/)
@@ -174,19 +175,48 @@ seasons.
 - 20 of the 23 races could be used, because the other three had rain tyres. An early chart of tyre
   wear had included 2026, but no setting was chosen with it.
 
+### Part 3: championship intelligence
+
+Who is good, the driver or the car? And who wins the title? The rule for passing was written down
+before every test.
+
+| Question | Answer |
+|---|---|
+| Driver or car? | Teammates share a car, so their gaps show the driver. In qualifying, the cars were 1.2 to 4.7 times as far apart as the drivers, depending on the season |
+| Does momentum help to guess the next race? | Far too little to be useful: 0.009 places. It is the car, not the driver |
+| How good is the championship simulator? | Against a rule that looks at the gap in points: better in 13 of 14 old seasons. Against "the leader wins": better in only 8 of 14, not enough to pass |
+| Who wins in 2027? | Antonelli 41%, Verstappen 28%; teams: Mercedes 52%. Only for fun, see below |
+
+- **The simulator** knows the strength of every car and driver, and the size of the luck, from
+  earlier races. It plays the races that are left thousands of times. Its chances were honest: when
+  it said about 70%, it happened in 74% of the cases.
+- **The 2027 forecast** was made on 1 January 2027, before any test or race. In 14 old seasons it
+  beat "everybody has the same chance", but not "last year's champion wins again". So it is marked
+  as only for fun.
+
+**The prediction diary.** Write first, race later. In 2027, every prediction is written in
+`diary/2027.jsonl` before the race and pushed to GitHub. Every page holds the fingerprint (SHA-256)
+of the page before it, so a change in an old page is found. In a rehearsal on 2026, the podium
+chances were better than a simple rule in 10 of 20 races, which did not pass our test. The real test
+is 2027.
+
+![The diary tab: the sealed first page and the bets for 2027](docs/diary.png)
+
 ### What a model may know
 
 | Model | Knows everything until | Status |
 |---|---|---|
 | Podium and finishing place | Just before the start | Done |
 | Tyre wear, lap times and strategy | The end of the current lap | Done |
-| Championship simulator | The last finished race | Planned |
+| Championship simulator and diary | The last finished race | Done |
+| 2027 forecast | 1 January 2027 | Done |
 
 ## What is in the lake
 
 | Source | Data | Seasons |
 |---|---|---|
 | [Jolpica-F1](https://github.com/jolpica/jolpica-f1) | Results, qualifying, sprints, schedule, drivers, teams, circuits | 2021-2026 |
+| Jolpica-F1 (old seasons) | Results and sprints, only to test the simulator and the forecast | 2010-2020 |
 | Jolpica-F1 (filled gaps) | Laps and pit stops that OpenF1 does not have | 7 races of 2023 and 2025 |
 | [OpenF1](https://openf1.org) | Laps, tyre stints, pit stops, weather, race control, results | 2023-2026 |
 | [FastF1](https://github.com/theOehrly/Fast-F1) | Laps, tyre stints, pit stops, weather, race control | 2021-2022 |
@@ -276,7 +306,26 @@ Needs the warehouse, because the page reads the feature tables:
 ```
 python -m f1platform features
 python -m f1platform tracks
+python -m f1platform drivers
+python -m f1platform title
+python -m f1platform simulator
+python -m f1platform history
+python -m f1platform forecast
 python -m streamlit run app/pit_wall_page.py
+```
+
+`history` downloads the seasons 2010 to 2020 and takes about 8 minutes, because of the limit of the
+free API. `forecast` needs it. The badges and the flag behind the title are drawn by code: there are
+no official logos or photos.
+
+After every race of 2027, load the weekend into silver and write the next page of the diary. Push it
+before the next race starts:
+
+```
+python -m f1platform jolpica --season 2027
+python -m f1platform silver --season 2027
+python -m f1platform diary
+python -m f1platform diary --check
 ```
 
 The online version starts from `online/streamlit_app.py` and reads a small copy of the tables in
@@ -343,7 +392,7 @@ python -m pytest
 ruff check .
 ```
 
-More than 400 tests. They never use the internet and never send an email. GitHub Actions runs them
+More than 600 tests. They never use the internet and never send an email. GitHub Actions runs them
 on every push. There it also starts a PostgreSQL server for the warehouse tests, and it builds the
 Airflow image to test the DAGs. Both are skipped on a laptop.
 
@@ -364,6 +413,8 @@ Airflow image to test the DAGs. Both are skipped on a laptop.
 - An LSTM is not better than XGBoost at forecasting the next lap, so the simple model stays.
 - A score from practice is too kind. The strategy simulator went from 79% in practice to 57% in a new
   season.
+- A simple rule is a strong opponent: "the leader wins" and "last year's champion wins again" were
+  not beaten in our tests of the title.
 - Telemetry has sensor glitches such as 104% throttle. They become empty values.
 
 ## Roadmap
@@ -379,8 +430,10 @@ Airflow image to test the DAGs. Both are skipped on a laptop.
 - [x] Phase 7, part 2: tyre wear, lap times, pit stops, a strategy simulator, track families and the
   online pit wall
 - [x] Phase 7, part 2: the final exam on 2026
-- [ ] Phase 7, part 3: championship simulator
-- [ ] Later: API, full dashboard
+- [x] Phase 7, part 3: driver or car, the title fight, a championship simulator, the 2027 forecast and
+  the prediction diary
+- [ ] During 2027: a new page in the diary after every race
+- [ ] Phase 8: our own API
 
 ## Credits
 
@@ -390,5 +443,6 @@ The data comes from [OpenF1](https://openf1.org) and
 are changed and combined from them and have the same licence: non-commercial use only. The seasons
 2021 and 2022 were loaded with [FastF1](https://github.com/theOehrly/Fast-F1).
 
-This is an unofficial, personal learning project. It is not connected to Formula 1 or any team.
-F1-related trademarks belong to their owners.
+This is a personal learning project. This website is unofficial and is not associated in any way with
+the Formula 1 companies. F1, FORMULA ONE, FORMULA 1, FIA FORMULA ONE WORLD CHAMPIONSHIP, GRAND PRIX and
+related marks are trade marks of Formula One Licensing B.V.

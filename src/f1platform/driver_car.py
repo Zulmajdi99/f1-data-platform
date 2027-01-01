@@ -15,7 +15,7 @@ import pandas as pd
 from f1platform.conditions import laps_together, pace_duels
 from f1platform.features import load_qualifying
 from f1platform.laps import read_laps
-from f1platform.look import RED, SILVER
+from f1platform.look import RED, SILVER, name_axis, name_badges
 from f1platform.ratings import (
     Ratings,
     chance_best,
@@ -132,11 +132,12 @@ def car_against_driver(data: Season, season: int) -> float:
 
 
 def draw_ratings(table: pd.DataFrame, chosen: list[str], title: str) -> alt.LayerChart:
-    """A dot with its range per row. table needs name, rating, low and high. chosen = red."""
+    """A dot with its range per row. table needs name, rating, low and high, and may have
+    a badge. chosen = red."""
     table = table.assign(chosen=table["name"].isin(chosen))
+    names = name_axis(table, table["name"].tolist())
     base = alt.Chart(table).encode(
-        y=alt.Y("name:N", sort=table["name"].tolist(), title=None,
-                axis=alt.Axis(labelLimit=200)),
+        y=names,
         color=alt.Color("chosen:N", legend=None,
                         scale=alt.Scale(domain=[True, False], range=[RED, SILVER])),
         tooltip=["name", *(alt.Tooltip(f"{one}:Q", format="+.2f")
@@ -145,7 +146,8 @@ def draw_ratings(table: pd.DataFrame, chosen: list[str], title: str) -> alt.Laye
     dots = base.mark_circle(size=110, opacity=1).encode(x="rating:Q")
     zero = alt.Chart(pd.DataFrame({"x": [0]})).mark_rule(color="#8b93a0", strokeDash=[4, 4]
                                                         ).encode(x="x:Q")
-    return (zero + lines + dots).properties(height=24 * len(table) + 40)
+    return alt.layer(zero, lines, dots, *name_badges(table, names)
+                     ).properties(height=24 * len(table) + 40)
 
 
 def draw_spread(data: Season) -> alt.Chart:

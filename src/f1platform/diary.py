@@ -8,6 +8,9 @@ was pushed. The rules, fixed before the season:
   in an old page breaks the chain, and check_chain finds it.
 - Page 1 = the forecast of notebook 52 and our bets. After round 3 and every later round: the title
   chances (the simulator) and the podium chances of the next race (the dice).
+
+Next to it stands diary/2027_results.csv with the real results, for the "Diary" tab of the page. That
+file is not a part of the diary: it is made again every time.
 """
 import hashlib
 import json
@@ -186,11 +189,31 @@ def rehearse(points: pd.DataFrame, results: pd.DataFrame, races: pd.DataFrame, s
     return read(book(season, folder))
 
 
+# ---------- The real results, for the page ----------
+
+
+def results_path(season: int = SEASON, folder: Path | None = None) -> Path:
+    return (folder or FOLDER) / f"{season}_results.csv"
+
+
+def save_results(points: pd.DataFrame, races: pd.DataFrame, path: Path) -> Path:
+    """points and races = ONE season. The column races says how many races the calendar has."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    points.assign(races=int(races["round"].max())).to_csv(path, index=False, lineterminator="\n")
+    return path
+
+
+def read_results(path: Path) -> pd.DataFrame | None:
+    """None = no race yet."""
+    return pd.read_csv(path) if path.exists() else None
+
+
 # ---------- The command: python -m f1platform diary ----------
 
 
 def write_next(folder: Path | None = None, now: datetime | None = None) -> dict:
-    """Page 1, or the page after the newest round that is in silver."""
+    """Page 1, or the page after the newest round that is in silver. The results are saved first,
+    so the tab also gets them when it is too early or too late for a new page."""
     from f1platform import forecast_page
     from f1platform.silver import read_silver
     from f1platform.teammates import load_results
@@ -201,9 +224,10 @@ def write_next(folder: Path | None = None, now: datetime | None = None) -> dict:
         return add(path, first_page(forecast_page.read_tables()["next_chances"]), FIRST_DAY, now)
     seasons = sorted({*SEASONS, SEASON})
     points, results = load_points(seasons), load_results(seasons)
+    races = read_silver("jolpica", "races", {"season": SEASON})
+    save_results(points[points["season"] == SEASON], races, results_path(folder=folder))
     rules = simulator.learn_rules(points, results, SEASON)
     points, results = (table[table["season"] == SEASON] for table in (points, results))
-    races = read_silver("jolpica", "races", {"season": SEASON})
     after = int(results["round"].max())
     return add(path, round_page(with_calendar(points, races), results, rules, after),
                next_start(races, after), now)

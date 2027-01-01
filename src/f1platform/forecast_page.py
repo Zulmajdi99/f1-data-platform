@@ -10,9 +10,9 @@ seasons: python -m f1platform history
 import altair as alt
 import pandas as pd
 
-from f1platform import season_forecast
+from f1platform import badges, season_forecast
 from f1platform.driver_car import FOLDER, driver_name, team_name
-from f1platform.look import RED, SILVER
+from f1platform.look import RED, SILVER, name_axis, name_badges
 from f1platform.simulator_page import percent
 from f1platform.title_fight import WHO
 from f1platform.title_page import nice
@@ -20,6 +20,8 @@ from f1platform.title_page import nice
 TABLES = ["next_chances", "next_both", "next_test"]
 HALF = 11                               # the what-if uses only the rounds after this one
 CHANCES = ["title", "again", "average_end", "low", "high", "second_half"]
+
+TEAM_OF = {driver: team for team, drivers in season_forecast.GRID.items() for driver in drivers}
 
 # ---------- The three small tables ----------
 
@@ -65,12 +67,13 @@ def choose(tables: dict, who: str) -> pd.DataFrame:
     """The drivers or the teams with nice names, the favourite first."""
     table = tables["next_chances"]
     table = table[table["who"] == who].reset_index(drop=True)
-    return table.assign(name=table["id"].map(lambda one: nice(one, who)))
+    return table.assign(name=table["id"].map(lambda one: nice(one, who)),
+                        badge=[badges.badge(one, who, TEAM_OF) for one in table["id"]])
 
 
 def chance_table(table: pd.DataFrame, what_if: bool = False, how_many: int = 10) -> pd.DataFrame:
     table = table.head(how_many)
-    shown = pd.DataFrame({"Name": table["name"], "Champion": table["title"].map(percent)})
+    shown = pd.DataFrame({"Badge": table["badge"], "Name": table["name"], "Champion": table["title"].map(percent)})
     if what_if:
         shown["Only the second half of 2026"] = table["second_half"].map(percent)
     shown["Simple rule"] = table["again"].map(percent)
@@ -99,7 +102,7 @@ def old_seasons(tables: dict, who: str) -> tuple[pd.DataFrame, int, int]:
         "Chance": table["chance"].map(percent),
         "Real champion": table["champion"].map(lambda x: nice(x, who)),
         "We gave the champion": table["chance_champion"].map(percent),
-        "Right?": right.map({True: "✅", False: "❌"})})
+        "Right?": right.map(badges.mark)})
     return shown.reset_index(drop=True), int(right.sum()), len(table)
 
 
@@ -107,8 +110,9 @@ def draw_future(table: pd.DataFrame, how_many: int = 10) -> alt.LayerChart:
     """The dot is the average, the line holds 95% of the games, the number is the title chance."""
     table = table.head(how_many).assign(text=lambda one: one["title"].map(percent))
     order = table.sort_values("average_end", ascending=False)["name"].tolist()
+    names = name_axis(table, order)
     base = alt.Chart(table).encode(
-        y=alt.Y("name:N", sort=order, title=None),
+        y=names,
         tooltip=[alt.Tooltip("name", title="Name"), alt.Tooltip("text", title="Champion"),
                  alt.Tooltip("average_end", title="Points (average)", format=".0f"),
                  alt.Tooltip("low", title="From", format=".0f"),
@@ -117,7 +121,8 @@ def draw_future(table: pd.DataFrame, how_many: int = 10) -> alt.LayerChart:
         x=alt.X("low:Q", title="Points at the end of 2027"), x2="high:Q")
     dot = base.mark_circle(size=130, color=RED, opacity=1).encode(x="average_end:Q")
     text = base.mark_text(align="left", dx=8, color=SILVER).encode(x="high:Q", text="text:N")
-    return (line + dot + text).properties(height=34 * len(table) + 40)
+    return alt.layer(line, dot, text, *name_badges(table, names)
+                     ).properties(height=34 * len(table) + 40)
 
 
 def pick_boxes(tables: dict) -> tuple[dict[str, str], dict[str, str]]:

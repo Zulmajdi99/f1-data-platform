@@ -44,7 +44,7 @@ def test_the_page_needs_no_other_packages():
     """If a new tab needs a new package, online/requirements.txt must get it too."""
     code = ("import sys\n"
             "from f1platform import driver_car, engineer, features, look, replay\n"
-            "from f1platform import forecast_page, title_page, tracks\n"
+            "from f1platform import badges, diary_page, forecast_page, title_page, tracks\n"
             "big = {'torch', 'mlflow', 'duckdb', 'psycopg', 'matplotlib', 'alembic'}\n"
             "sys.exit(', '.join(big & set(sys.modules)) or 0)\n")      # any name here = an error
     answer = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True)

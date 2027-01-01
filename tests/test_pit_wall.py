@@ -15,6 +15,7 @@ from test_strategy import make_circuit
 from test_title_page import make_small_championship
 
 from f1platform import (
+    diary,
     driver_car,
     features,
     forecast_page,
@@ -32,7 +33,12 @@ PAGE = Path(__file__).parents[1] / "app" / "pit_wall_page.py"
 def test_every_race_gets_its_newest_name():
     laps = pd.DataFrame({"season": [2024, 2025], "round": [1, 1], "circuit_id": ["x", "x"],
                          "race_name": ["Old Grand Prix", "New Grand Prix"]})
-    assert pit_wall.circuit_names(laps) == {"x": "New Grand Prix (x)"}
+    assert pit_wall.circuit_names(laps) == {"x": "New Grand Prix (X)"}
+
+
+def test_tracks_have_proper_names():
+    assert pit_wall.track_name("yas_marina") == "Yas Marina"
+    assert pit_wall.track_name("some_new_track") == "Some New Track"
 
 
 @pytest.mark.parametrize(("tyres", "stops", "words"), [
@@ -101,6 +107,7 @@ def page(monkeypatch, tmp_path):
     monkeypatch.setattr(simulator_page, "FOLDER", tmp_path)
     monkeypatch.setattr(forecast_page, "FOLDER", tmp_path)
     monkeypatch.setattr(simulator_page, "THROWS", 100)
+    monkeypatch.setattr(diary, "FOLDER", tmp_path / "diary")
     return AppTest.from_file(str(PAGE), default_timeout=60).run()
 
 
@@ -133,10 +140,12 @@ def test_the_safety_car_asks_a_question(page):
 def test_the_page_works(page):
     assert not page.exception
     assert page.metric[0].value == "1"
+    assert any("not associated in any way with the Formula 1" in box.value for box in page.caption)
     assert [tab.label.split(" ", 1)[1] for tab in page.tabs] == [
         "One race", "Best plan", "Engineer", "Track", "Undercut", "Safety car!", "2,000 races",
         "Beat the computer", "Against the teams",
-        "The season", "Driver or car?", "Title fight", "Simulator", "2027 forecast"]
+        "The season", "Driver or car?", "Title fight", "Simulator", "2027 forecast",
+        "Diary"]
     page.radio(key="mine_stops").set_value(2).run()
     assert not page.exception
     page.slider(key="cost_test").set_value(12.0).run()
@@ -300,3 +309,23 @@ def test_the_pictures_can_be_made():
     assert pit_wall.draw_stints(pit_wall.stints(plans, 30), 30).to_dict()["layer"]
     assert pit_wall.draw_wins(pd.Series({"a": 60.0, "b": 40.0})).to_dict()["layer"]
     assert np.isfinite(pit_wall.plan_seconds(make_circuit(), ["SOFT", "HARD"], [10]))
+
+
+def test_the_diary_tab(page, tmp_path):
+    assert any("The diary is still empty" in box.value for box in page.info)
+    title = {"drivers": {"antonelli": 0.6, "max_verstappen": 0.4}, "teams": {"mercedes": 1.0}}
+    podium = {"podium": {"antonelli": 0.9}, "simple_podium": {"antonelli": 1.0}}
+    for after, extra in [(0, {"bets": diary.BETS}), (3, podium)]:
+        diary.add(diary.book(), {"after_round": after, "title": title, "simple_title": title,
+                                 **extra}, "2999-01-01T00:00:00+00:00")
+    page.run()
+    assert not page.exception
+    assert any("No score yet" in box.value for box in page.info)
+    page.selectbox(key="diary_page").set_value(1).run()
+    race = pd.DataFrame({"season": 2027, "round": 4, "event": "grand prix", "place": [1, 2, 3],
+                         "driver_id": ["antonelli", "norris", "russell"], "points": [25, 18, 15],
+                         "constructor_id": ["mercedes", "mclaren", "mercedes"]})
+    diary.save_results(race, pd.DataFrame({"round": [1, 24]}), diary.results_path())
+    page.run()
+    assert not page.exception
+    assert any(box.label == "Better than the simple rule" for box in page.metric)

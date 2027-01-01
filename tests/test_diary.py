@@ -7,7 +7,16 @@ import pytest
 from test_forecast_page import make_small_forecast
 from test_simulator import RULES, make_season
 
-from f1platform import cli, diary, driver_car, forecast_page, simulator
+from f1platform import (
+    cli,
+    diary,
+    driver_car,
+    forecast_page,
+    silver,
+    simulator,
+    teammates,
+    title_fight,
+)
 
 DEADLINE = "2027-04-11T05:00:00+00:00"
 EARLY, LATE = datetime(2027, 4, 6, tzinfo=UTC), datetime(2027, 4, 11, 6, tzinfo=UTC)
@@ -120,3 +129,18 @@ def test_the_command(monkeypatch, tmp_path, capsys):
     book = diary.book()
     book.write_text(book.read_text("utf-8").replace("0.396", "0.9"), "utf-8")
     assert cli.main(["diary", "--check"]) == 1
+
+
+def test_the_results_are_saved_even_when_it_is_too_early_for_a_page(monkeypatch, tmp_path, capsys):
+    monkeypatch.setattr(diary, "FOLDER", tmp_path)
+    diary.add(diary.book(), {"after_round": 0}, DEADLINE, EARLY)
+    before = diary.book().read_bytes()
+    points, results = make_season(2027, rounds=2)
+    monkeypatch.setattr(title_fight, "load_points", lambda seasons: points)
+    monkeypatch.setattr(teammates, "load_results", lambda seasons: results)
+    monkeypatch.setattr(simulator, "learn_rules", lambda *tables: RULES)
+    monkeypatch.setattr(silver, "read_silver", lambda *names: pd.DataFrame({"round": range(1, 25)}))
+    assert cli.main(["diary"]) == 1
+    assert "No new page: The simulator needs 3 races" in "".join(capsys.readouterr())
+    assert diary.read_results(diary.results_path())["races"].eq(24).all()
+    assert diary.book().read_bytes() == before

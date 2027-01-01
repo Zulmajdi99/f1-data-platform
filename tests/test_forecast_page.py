@@ -3,7 +3,7 @@ import pandas as pd
 import pytest
 from test_honest_test import make_seasons
 
-from f1platform import cli, driver_car, forecast_page, history
+from f1platform import badges, cli, driver_car, forecast_page, history
 
 
 def make_small_forecast():
@@ -37,6 +37,7 @@ def test_the_table_is_ready_to_show():
     shown = forecast_page.chance_table(table)
     assert shown["Name"].tolist() == ["Antonelli", "Max Verstappen", "Norris"]
     assert shown["Champion"].tolist() == ["60%", "40%", "< 1%"]
+    assert shown["Badge"].str.startswith("data:image/svg+xml,").all()
     assert "Only the second half of 2026" in forecast_page.chance_table(table, what_if=True)
 
 
@@ -49,7 +50,8 @@ def test_your_pick_needs_both_in_the_same_season():
 def test_the_old_seasons_are_counted_right():
     shown, right, many = forecast_page.old_seasons(TABLES, "drivers")
     assert (right, many) == (1, 2)
-    assert shown["Season"].tolist() == [2026, 2025] and shown["Right?"].tolist() == ["❌", "✅"]
+    assert shown["Season"].tolist() == [2026, 2025] and shown["Right?"].tolist() == [
+        badges.mark(False), badges.mark(True)]
 
 
 def test_the_boxes_are_sorted_from_a_to_z():
