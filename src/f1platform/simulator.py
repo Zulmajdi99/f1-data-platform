@@ -12,11 +12,10 @@ import numpy as np
 import pandas as pd
 
 from f1platform import dice as one_race
-from f1platform.title_fight import WHO
+from f1platform.title_fight import DOUBLE_POINTS, FASTEST_LAP, WHO
 from f1platform.what_if import points_for
 
 THROWS = 10_000
-FASTEST_LAP = range(2019, 2025)         # the seasons with one extra point for the fastest lap
 COUNTBACK = [1e-3, 1e-5, 1e-7]          # same points? first the most wins, then seconds, thirds
 
 
@@ -26,6 +25,8 @@ class Rules:
     dice: one_race.Dice
     sprint_out: float           # the chance not to finish a sprint (short, so fewer accidents)
     fastest: np.ndarray         # how often the extra point went to place 1, 2, ... 10
+    jumps: np.ndarray | None = None             # idea 1: a bag with real jumps of cars
+    strength_dice: one_race.Dice | None = None  # idea 2: other sizes to measure the strength
 
 
 def extra_points(points: pd.DataFrame) -> pd.Series:
@@ -42,8 +43,10 @@ def learn_rules(points: pd.DataFrame, results: pd.DataFrame, season: int) -> Rul
     earlier = points[points["season"] < season]
     sprints = earlier[earlier["event"] == "sprint"]
     found = extra_points(earlier).value_counts().reindex(range(1, 11), fill_value=0)
-    return Rules(one_race.learn_dice(results[results["season"] < season]),
-                 float(sprints["place"].isna().mean()),
+    dice = one_race.learn_dice(results[results["season"] < season])
+    # a sprint is one third of a race, so before the first sprint we expect one third
+    sprint_out = sprints["place"].isna().mean() if len(sprints) else dice.not_finish / 3
+    return Rules(dice, float(sprint_out),
                  ((found + 1) / (found + 1).sum()).to_numpy())     # + 1: no place is impossible
 
 
@@ -108,18 +111,20 @@ def play(points: pd.DataFrame, results: pd.DataFrame, after: int, rules: Rules,
     of the two parts are always half a season away from each other, wherever you cut."""
     past, season = points[points["round"] <= after], int(points["season"].iloc[0])
     random = np.random.default_rng(seed)
-    strength = one_race.rate(results[results["round"] <= after], rules.dice)
-    strengths = one_race.draw_strengths(strength, rules.dice, throws, random, halves=1)
+    strength = one_race.rate(results[results["round"] <= after],
+                             rules.strength_dice or rules.dice)
+    strengths = one_race.draw_strengths(strength, rules.dice, throws, random, 1, rules.jumps)
     drivers, seat = strength.table["driver_id"], strength.table["constructor_id"]
     team = np.unique(seat, return_inverse=True)[1]
     sprint_dice = replace(rules.dice, not_finish=rules.sprint_out)
 
     won = np.zeros(strengths.shape)
     medals = [np.zeros(strengths.shape) for _ in COUNTBACK]
-    for event in what_is_left(points, after)["event"]:
+    for number, event in what_is_left(points, after).itertuples(index=False):
         race = event == "grand prix"
         places = one_race.throw_race(strengths, team, rules.dice if race else sprint_dice, random)
-        won += prizes(season, event, len(drivers))[places]
+        double = season == DOUBLE_POINTS and number == points["round"].max()
+        won += prizes(season, event, len(drivers))[places] * (2 if double else 1)
         if race:
             for place, medal in enumerate(medals, start=1):
                 medal += places == place

@@ -9,6 +9,8 @@ from f1platform.silver import read_silver
 
 SEASONS = range(2021, 2027)
 WHO = {"drivers": "driver_id", "teams": "constructor_id"}
+FASTEST_LAP = range(2019, 2025)         # one extra point for the fastest lap in the top 10
+DOUBLE_POINTS = 2014                    # in this season the last race gave double points
 WORST_PLACE = 30            # more places than there are cars in a race
 
 
@@ -63,16 +65,18 @@ def points_left(points: pd.DataFrame, who: str = "drivers") -> pd.Series:
     """The most points that one driver (or one team) can still win after every round of a season.
 
     A win gives 25 and second place 18. Sprints: 3 and 2 in 2021, and 8 and 7 since 2022.
-    The extra point for the fastest lap existed until 2024."""
+    The extra point for the fastest lap existed from 2019 until 2024."""
     season = int(points["season"].iloc[0])
     race, sprint = (25, 3 if season == 2021 else 8)
     if who == "teams":                                # a team can finish first and second
         race, sprint = race + 18, sprint + (2 if season == 2021 else 7)
-    race += season <= 2024
+    race += season in FASTEST_LAP
     last = int(points["round"].max())
     sprints = set(points.loc[points["event"] == "sprint", "round"])
     most = pd.Series({number: race + sprint * (number in sprints)
                       for number in range(1, last + 1)})
+    if season == DOUBLE_POINTS:
+        most[last] *= 2
     return most.sum() - most.cumsum()
 
 

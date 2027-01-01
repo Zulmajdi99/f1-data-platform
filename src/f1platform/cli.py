@@ -21,6 +21,7 @@ Examples:
     python -m f1platform tracks
     python -m f1platform drivers
     python -m f1platform title
+    python -m f1platform history
 """
 import argparse
 
@@ -127,6 +128,7 @@ def build_parser() -> argparse.ArgumentParser:
     subparsers.add_parser("features", help="Build the tables that the machine learning models learn from")
     subparsers.add_parser("tracks", help="Download one fast lap per track, for the track families")
     subparsers.add_parser("drivers", help="Build the small tables for the 'Driver or car?' tab")
+    subparsers.add_parser("history", help="Get the results of the old seasons, 2010 to 2020")
     subparsers.add_parser("title", help="Build the small tables for the 'Title fight' tab")
 
     return parser
@@ -513,6 +515,14 @@ def run_drivers(args: argparse.Namespace) -> int:
     return build_page_tables(driver_car.make_tables)
 
 
+def run_history(args: argparse.Namespace) -> int:
+    """Old seasons for the honest test of the simulator. Seasons that are there are skipped."""
+    from f1platform import history
+    new = history.download()
+    print(f"\nDone: {len(new)} new seasons in {history.HISTORY}")
+    return 0
+
+
 def run_title(args: argparse.Namespace) -> int:
     """All the points, and the surprise drives."""
     from f1platform import title_page
@@ -540,6 +550,7 @@ COMMANDS = {
     "tracks": run_tracks,
     "drivers": run_drivers,
     "title": run_title,
+    "history": run_history,
 }
 
 

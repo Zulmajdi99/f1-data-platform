@@ -30,13 +30,16 @@ OPENF1_SESSION_ENDPOINTS = {
 }
 
 
-def land_jolpica_season(client: HttpClient, season: int) -> list[Path]:
-    """Save every Jolpica endpoint for one season to bronze. Returns the new file paths."""
+def land_jolpica_season(client: HttpClient, season: int, root: Path | None = None) -> list[Path]:
+    """Save every Jolpica endpoint for one season to bronze. Returns the new file paths.
+
+    root = another bronze folder, for example for the old seasons."""
     paths = []
+    folder = {} if root is None else {"root": root}
     for endpoint, extract in JOLPICA_SEASON_ENDPOINTS.items():
         records = extract(client, season)
         path = write_bronze(records, "jolpica", endpoint, {"season": season},
-                            params={"season": season})
+                            params={"season": season}, **folder)
         logger.info("Landed jolpica %s %s: %d records", endpoint, season, len(records))
         paths.append(path)
     return paths

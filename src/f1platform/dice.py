@@ -83,10 +83,10 @@ def learn_sizes(scores: pd.DataFrame) -> list[float]:
     return [float(size) for size in np.exp(best.x)]
 
 
-def learn_change(scores: pd.DataFrame, team_luck: float, driver_luck: float) -> float:
-    """Compare every team in the first and the second half of a season. Some of the difference is
-    only luck, so we take that away. What is left is a car that really changed."""
-    real = []
+def compare_halves(scores: pd.DataFrame, team_luck: float, driver_luck: float) -> pd.DataFrame:
+    """Every team in the first and the second half of a season: the jump in score, and how much
+    of it (squared) we expect from luck alone."""
+    tables = []
     for _, season in scores.groupby("season"):
         half = season["round"] > season["round"].max() / 2
         per_race = season.groupby(["constructor_id", half, "round"])["score"].agg(["mean", "size"])
@@ -94,8 +94,26 @@ def learn_change(scores: pd.DataFrame, team_luck: float, driver_luck: float) -> 
         halves = per_race["mean"].groupby(level=[0, 1]).mean().unstack()
         races = luck.groupby(level=[0, 1]).size().unstack()
         noise = (luck.groupby(level=[0, 1]).sum().unstack() / races**2).sum(axis=1)
-        real.append((halves[True] - halves[False])**2 - noise)
-    return float(np.sqrt(max(pd.concat(real).mean(), 0)))
+        tables.append(pd.DataFrame({"jump": halves[True] - halves[False], "noise": noise}))
+    return pd.concat(tables)
+
+
+def learn_change(scores: pd.DataFrame, team_luck: float, driver_luck: float) -> float:
+    """The usual change of a car in half a season. Some of every jump is only luck, so we take
+    that away. What is left is a car that really changed."""
+    halves = compare_halves(scores, team_luck, driver_luck)
+    return float(np.sqrt(max((halves["jump"]**2 - halves["noise"]).mean(), 0)))
+
+
+def learn_jumps(results: pd.DataFrame, dice: Dice) -> np.ndarray:
+    """A bag with the real jumps of all cars in earlier seasons, also the rare big ones.
+
+    Real jumps also contain luck, so we make them smaller until their usual size is car_change.
+    Every jump is in the bag twice, up and down, so no car gets better on average."""
+    halves = compare_halves(add_scores(results), dice.team_luck, dice.driver_luck)
+    jumps = halves["jump"].dropna().to_numpy()
+    jumps = np.concatenate([jumps, -jumps])
+    return jumps * dice.car_change / np.sqrt((jumps**2).mean())
 
 
 def learn_dice(results: pd.DataFrame) -> Dice:
@@ -140,15 +158,18 @@ def rate(season: pd.DataFrame, dice: Dice) -> Strength:
                     doubt[np.ix_(order, order)])
 
 
-def draw_strengths(strength: Strength, dice: Dice, throws: int, random, halves: float = 0.0
-                   ) -> np.ndarray:
+def draw_strengths(strength: Strength, dice: Dice, throws: int, random, halves: float = 0.0,
+                   jumps: np.ndarray | None = None) -> np.ndarray:
     """One possible strength per driver per game, because we never know it exactly.
 
-    halves = how many half seasons the cars still have to change (0 = the next race)."""
+    halves = how many half seasons the cars still have to change (0 = the next race).
+    jumps = a bag with real jumps (learn_jumps) to draw the change from."""
     many = len(strength.average)
     base = random.multivariate_normal(strength.average, strength.doubt, throws, method="eigh")
     teams, team = np.unique(strength.table["constructor_id"], return_inverse=True)
-    change = random.normal(0, dice.car_change * np.sqrt(halves), (throws, len(teams)))
+    size = (throws, len(teams))
+    change = (random.normal(0, dice.car_change, size) if jumps is None
+              else random.choice(jumps, size)) * np.sqrt(halves)
     return base + change[:, team].reshape(throws, many)
 
 
