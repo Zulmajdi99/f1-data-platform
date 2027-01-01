@@ -113,13 +113,22 @@ def play(points: pd.DataFrame, results: pd.DataFrame, after: int, rules: Rules,
     of the two parts are always half a season away from each other, wherever you cut.
 
     upgrade = what if? {"red_bull": 0.3} makes that car stronger from now on."""
-    past, season = points[points["round"] <= after], int(points["season"].iloc[0])
     random = np.random.default_rng(seed)
     strength = one_race.rate(results[results["round"] <= after],
                              rules.strength_dice or rules.dice)
     strengths = one_race.draw_strengths(strength, rules.dice, throws, random, 1, rules.jumps)
-    drivers, seat = strength.table["driver_id"], strength.table["constructor_id"]
-    strengths = strengths + seat.map(upgrade or {}).fillna(0).to_numpy(float)
+    cars = strength.table["constructor_id"]
+    strengths = strengths + cars.map(upgrade or {}).fillna(0).to_numpy(float)
+    return play_races(strengths, strength.table, points, after, rules, random)
+
+
+def play_races(strengths: np.ndarray, lineup: pd.DataFrame, points: pd.DataFrame, after: int,
+               rules: Rules, random) -> dict[str, Games]:
+    """Throw every race after this round. One row per game, one column per driver in lineup.
+
+    From points of the later rounds we use only the calendar."""
+    past, season = points[points["round"] <= after], int(points["season"].iloc[0])
+    throws, drivers, seat = len(strengths), lineup["driver_id"], lineup["constructor_id"]
     team = np.unique(seat, return_inverse=True)[1]
     sprint_dice = replace(rules.dice, not_finish=rules.sprint_out)
 
@@ -140,6 +149,7 @@ def play(points: pd.DataFrame, results: pd.DataFrame, after: int, rules: Rules,
     games = {}
     for who, names in [("drivers", drivers), ("teams", seat)]:
         bank = so_far(past, who)
+        bank = bank.reindex(bank.index.union(names.unique()), fill_value=0.0)
         owner = (names.to_numpy()[:, None] == bank.index.to_numpy()[None, :]).astype(float)
         games[who] = finish(who, bank, won @ owner, [medal @ owner for medal in medals])
     return games
