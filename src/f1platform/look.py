@@ -76,6 +76,30 @@ STYLE = """<style>
 .bar .line { flex: 1; height: 14px; background: #2b2f37; border-radius: 7px; overflow: hidden; }
 .bar .line div { height: 100%; border-radius: 7px; }
 .bar b { width: 48px; text-align: right; }
+.small { flex: 1 1 270px; max-width: 420px; background: #1f2228; border: 1px solid #3a3f4a;
+         border-radius: 12px; padding: 14px 18px; }
+.small.red { border-color: #ff2d3d; box-shadow: 0 0 16px rgba(255,45,61,.25); }
+.small .who { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 1.08rem; }
+.small .what { color: #a5acb8; font-size: .9rem; margin: 4px 0 10px; }
+.small .four { display: flex; justify-content: space-between; }
+.small .four span { color: #a5acb8; font-size: .8rem; }
+.small .four b { display: block; color: #fafafa; font-size: 1.2rem; }
+.scroll { overflow-x: auto; }
+.list { width: 100%; border-collapse: collapse; font-size: .98rem; }
+.list th { color: #a5acb8; font-weight: 600; text-align: left; padding: 8px 12px;
+           border-bottom: 1px solid #4a505c; white-space: nowrap; }
+.list td { padding: 8px 12px; border-bottom: 1px solid #2b2f37; white-space: nowrap; }
+.list tr:last-child td { border-bottom: none; }
+.list tbody tr:hover { background: #23262d; }
+.list .right { text-align: right; font-variant-numeric: tabular-nums; }
+.list tr.best td { background: rgba(255,45,61,.09); }
+.list tr.soft td { color: #7d8593; }
+.list .up { color: #35d07f; }
+.list .down { color: #ff5a67; }
+.list small { color: #a5acb8; }
+.one { display: inline-flex; align-items: center; gap: 9px; vertical-align: middle; }
+.pill { display: inline-block; padding: 1px 10px; border-radius: 999px; background: #3a1016;
+        box-shadow: inset 0 0 0 1px #ff2d3d; font-size: .8rem; }
 </style>"""
 
 
@@ -131,6 +155,15 @@ def card(name: str, what: str, rows: dict[str, str], colour: str, meter: float |
             f'<div class="what">{escape(what)}</div>{bar}{lines}</div>')
 
 
+def small_card(name: str, what: str, numbers: dict[str, str], first: bool, badges: str) -> str:
+    """A flat card for a long list: a name and a few numbers next to each other."""
+    parts = "".join(f"<span>{escape(label)}<b>{escape(value)}</b></span>"
+                    for label, value in numbers.items())
+    return (f'<div class="small{" red" if first else ""}"><div class="who">{badges}'
+            f'<span>{escape(name)}</span></div><div class="what">{escape(what)}</div>'
+            f'<div class="four">{parts}</div></div>')
+
+
 def radio(says: list[str]) -> str:
     """The messages of the engineer, like the team radio on television."""
     lines = "".join(f'<div class="say">“{escape(text)}”</div>' for text in says)
@@ -140,6 +173,28 @@ def radio(says: list[str]) -> str:
 
 def cards(*parts: str) -> str:
     return f'<div class="cards">{"".join(parts)}</div>'
+
+
+def one(picture: str, name: str, small: str = "") -> str:
+    """A small picture with a name next to it. picture = ready-made HTML."""
+    more = f" <small>{escape(small)}</small>" if small else ""
+    return f'<span class="one">{picture}<span>{escape(name)}{more}</span></span>'
+
+
+def table(heads: list[str], rows: list[list[str]], right: tuple[str, ...] = (),
+          kinds: list[str] | None = None) -> str:
+    """A table in our own HTML, because a normal table cannot show flags or badges next to a name.
+
+    The cells are ready-made HTML, so escape every name first. right = the columns with numbers.
+    kinds = one word per row: "best" is a red row, "soft" a grey one, "" a normal one."""
+    side = [' class="right"' if head in right else "" for head in heads]
+    top = "".join(f"<th{css}>{escape(head)}</th>" for head, css in zip(heads, side, strict=True))
+    lines = []
+    for row, kind in zip(rows, kinds or [""] * len(rows), strict=True):
+        cells = "".join(f"<td{css}>{cell}</td>" for cell, css in zip(row, side, strict=True))
+        lines.append(f'<tr class="{kind}">{cells}</tr>')
+    return (f'<div class="scroll"><table class="list"><thead><tr>{top}</tr></thead>'
+            f'<tbody>{"".join(lines)}</tbody></table></div>')
 
 
 def car(colour: str, name: str, path: str, move: str) -> str:

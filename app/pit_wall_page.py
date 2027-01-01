@@ -4,6 +4,7 @@
 """
 import random
 from dataclasses import replace
+from html import escape
 
 import pandas as pd
 import streamlit as st
@@ -15,6 +16,7 @@ from f1platform import (
     engineer,
     forecast_page,
     look,
+    seasons_page,
     simulator_page,
     title_page,
     tracks,
@@ -591,6 +593,164 @@ def show_diary() -> None:
                    "your podium chance is your share of podiums so far this season.")
 
 
+@st.cache_resource(show_spinner="Opening the history book...")
+def open_seasons():
+    return seasons_page.read_tables()
+
+
+@st.cache_data(show_spinner=False, max_entries=300)
+def write_once(what: str, *about) -> str:
+    """Make one table of seasons_page, and keep it. So the next click is fast."""
+    return getattr(seasons_page, what)(open_seasons(), *about)
+
+
+def choose_season(tables: dict, name: str, place=st) -> int:
+    seasons = sorted(tables["season_results"]["season"].unique().tolist(), reverse=True)
+    return place.selectbox("Season", seasons, key=f"{name}_season")
+
+
+def show_schedule(tables: dict) -> None:
+    pages, results = seasons_page.read_diary()
+    race = seasons_page.next_race()
+    if race is not None:
+        days = (race["first_day"] - pd.Timestamp.today().date()).days
+        boxes = st.columns(3)
+        boxes[0].metric("Next race", race["race"])
+        boxes[1].metric("Weekend", seasons_page.weekend(race))
+        boxes[2].metric("Starts in", f"{days} days" if days > 1 else "1 day" if days == 1 else "Now!")
+    with section(f"The calendar of {seasons_page.NEXT}"):
+        st.html(seasons_page.schedule_html(tables, pages, results))
+        st.caption("Red row = the next race. Our diary = the bets for Bahrain now, and from round 4 on "
+                   "the three drivers with the best podium chances. As of 31 December 2026: the four races "
+                   "in the Middle East may still change.")
+
+
+def show_results(tables: dict) -> None:
+    left, middle, right = st.columns([1, 2, 1])
+    season = choose_season(tables, "results", left)
+    results = seasons_page.one_season(tables["season_results"], season)
+    races = seasons_page.one_season(tables["season_races"], season).set_index("round")["race_name"]
+    done = [0, *sorted(results["round"].unique().tolist())]
+    round_ = middle.selectbox("Race", done, key=f"results_race_{season}", format_func=lambda one:
+                              with_flag(f"{one}. {races[one]}") if one else "All races")
+    if not round_:
+        with section(f"All races of {season}"):
+            st.html(write_once("race_list", season))
+        return
+    event = "Grand Prix"
+    if (results[results["round"] == round_]["event"] == "sprint").any():
+        event = right.radio("Which one?", list(seasons_page.EVENTS), horizontal=True,
+                            key=f"results_event_{season}_{round_}")
+    with section(f"{races[round_]} {season}" + (", the sprint" if event == "Sprint" else "")):
+        st.html(write_once("race_result", season, round_, seasons_page.EVENTS[event]))
+        st.caption("Won or lost = places between the start and the finish. Green = went forward.")
+
+
+def ratings_of(season: int) -> dict[str, float]:
+    """How fast every driver is in the race without the car. Empty if we have no rating."""
+    try:
+        data = open_ratings()["Race"]
+    except FileNotFoundError:
+        return {}
+    if season not in set(data.cars.table["season"]):
+        return {}
+    return {driver: float(data.drivers.column(driver, season).mean())
+            for driver in driver_car.seats(data, season)["driver_id"]}
+
+
+def show_standings(tables: dict) -> None:
+    left, right = st.columns(2)
+    season = choose_season(tables, "standings", left)
+    who = right.radio("Whose championship?", ["Drivers", "Teams"], horizontal=True,
+                      key="standings_who").lower()
+    ratings = ratings_of(season) if who == "drivers" else None
+    with section(f"The championship of {season}"):
+        st.html(write_once("standing_html", season, who, ratings))
+        words = "Points include the sprints. Wins and podiums count only Grands Prix."
+        if ratings:
+            words += (" Without the car = our own estimate from \"Driver or car?\": race pace in % "
+                      "against an average driver in the same car. So you see who is high because of "
+                      "the car, and who is good in a slow one. It is an estimate, not a fact.")
+        st.caption(words)
+
+
+def show_profile(tables: dict, who: str) -> None:
+    """Choose one driver or one team, and see every season."""
+    if who == "drivers":
+        label = seasons_page.names(tables)
+    else:
+        label = {one: driver_car.team_name(one)
+                 for one in tables["season_results"]["constructor_id"].unique()}
+    ids = sorted(label, key=lambda one: label[one].lower())
+    with section("One driver, season by season" if who == "drivers" else
+                 "One team, season by season"):
+        first = {"drivers": "max_verstappen", "teams": "mercedes"}[who]
+        name = st.selectbox(who.removesuffix("s").title(), ids, format_func=label.get,
+                            index=ids.index(first) if first in ids else 0, key=f"profile_{who}")
+        every = seasons_page.numbers(tables, who, name)
+        for box, (title, key) in zip(st.columns(3), [("World titles", "titles"), ("Wins", "wins"),
+                                                     ("Podiums", "podiums")], strict=True):
+            box.metric(title, every[key])
+        st.html(write_once("by_season", who, name))
+        st.caption("The three big numbers count everything since 1950, Grands Prix only. The table starts in "
+                   f"{seasons_page.FIRST}." + (" A team that changed its name starts again at 0: "
+                   "Audi was Sauber before, and RB was AlphaTauri." if who == "teams" else ""))
+
+
+def show_people(tables: dict, who: str) -> None:
+    """The cards of all drivers or all teams of one season, and one profile."""
+    season = choose_season(tables, who, st.columns(3)[0])
+    st.html(write_once("driver_cards" if who == "drivers" else "team_cards", season))
+    show_profile(tables, who)
+
+
+def show_track_history(tables: dict, names: dict) -> None:
+    """Every race on one track since 1950, and who won most."""
+    podiums = tables["podiums"]
+    listed = seasons_page.track_list(podiums)
+    ids = list(listed)
+    track = st.columns(2)[0].selectbox("Track", ids, format_func=listed.get, key="history_track",
+                                       index=ids.index("sepang") if "sepang" in ids else 0)
+    story = seasons_page.track_story(podiums, track)
+    boxes = st.columns([2, 3, 5, 5])
+    boxes[0].metric("Races", story["races"])
+    boxes[1].metric("First and last", f"{story['first']} - {story['last']}")
+    boxes[2].metric("Most wins, driver", seasons_page.best_words(story["drivers"]))
+    boxes[3].metric("Most wins, team", seasons_page.best_words(story["teams"]))
+    try:
+        points = open_tracks(names)[1]
+        lap = points[points["circuit_id"] == track]
+    except FileNotFoundError:
+        lap = pd.DataFrame()
+    columns = st.columns([1, 1] if lap.empty else [3, 3, 2], gap="large")
+    for column, who in zip(columns, ["drivers", "teams"], strict=False):
+        column.markdown(f"**Wins per {who.removesuffix('s')}**")
+        column.altair_chart(seasons_page.draw_most(podiums, track, who), width="stretch")
+    if not lap.empty:
+        columns[2].markdown("**The track today**")
+        columns[2].altair_chart(tracks.draw_map(lap).properties(width=230, height=230))
+    st.caption("The colour of a driver is the team of the newest win here. At most 12 names.")
+    with section("Every race here"):
+        st.html(write_once("winners_html", track))
+        st.caption("Only results, back to 1950. In the 1950s two drivers could share one car, so a race "
+                   "can have two winners. In old seasons a team counts apart for every engine, like "
+                   "Lotus-Climax and Lotus-Ford.")
+
+
+def show_champions(tables: dict) -> None:
+    champions = tables["champions"]
+    for column, who in zip(st.columns(2, gap="large"), ["drivers", "teams"], strict=True):
+        column.markdown(f"**Most titles, {who}**")
+        best = seasons_page.most_titles(champions, who)
+        column.html(look.table(["", "Titles", "Last one"], [
+            [escape(row.name), str(row.titles), str(row.last)]
+            for row in best.itertuples(index=False)], right=("Titles", "Last one")))
+    with section("Every champion since 1950"):
+        st.html(write_once("champions_html"))
+        st.caption("Teams have their own title since 1958. In old seasons a team counts apart for every "
+                   "engine, so the titles of Lotus are split over a few names.")
+
+
 def choose_plan(race_laps: int, name: str) -> tuple[list[str], list[int]]:
     """The boxes to make your own strategy. name keeps the boxes of two tabs apart."""
     stops = st.radio("Pit stops", [1, 2, 3], horizontal=True, key=f"{name}_stops")
@@ -677,9 +837,9 @@ except FileNotFoundError:
     show_footer()
     st.stop()
 
-race_group, teams_group, season_group = st.tabs(
+race_group, teams_group, season_group, history_group = st.tabs(
     [":material/sports_score: One race", ":material/headset_mic: Against the teams",
-     ":material/trophy: The season"])
+     ":material/trophy: The season", ":material/history: Results & history"])
 
 # ---------- The season ----------
 
@@ -702,6 +862,37 @@ with next_tab:
 
 with diary_tab:
     show_diary()
+
+# ---------- Results and history ----------
+
+with history_group:
+    try:
+        seasons_tables = open_seasons()
+    except FileNotFoundError:
+        seasons_tables = None
+        st.info("The results are not there yet. Run this first: python -m f1platform seasons")
+    if seasons_tables:
+        tabs = st.tabs([":material/calendar_month: Schedule", ":material/flag: Results",
+                        ":material/format_list_numbered: Standings", ":material/person: Drivers",
+                        ":material/groups: Teams", ":material/route: Track history",
+                        ":material/emoji_events: Champions"])
+        with tabs[0]:
+            show_schedule(seasons_tables)
+        with tabs[1]:
+            show_results(seasons_tables)
+        with tabs[2]:
+            show_standings(seasons_tables)
+        with tabs[3]:
+            show_people(seasons_tables, "drivers")
+        with tabs[4]:
+            show_people(seasons_tables, "teams")
+        with tabs[5]:
+            show_track_history(seasons_tables, names)
+        with tabs[6]:
+            show_champions(seasons_tables)
+        st.caption("Results from [Jolpica-F1](https://github.com/jolpica/jolpica-f1), under "
+                   "[CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/), not for sale. "
+                   "Points, places and wins are counted again by us.")
 
 # ---------- Against the teams ----------
 

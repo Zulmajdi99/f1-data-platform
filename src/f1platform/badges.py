@@ -16,7 +16,14 @@ TEAMS = {
     "red_bull": ("RBR", "#3b62c9"), "rb": ("RB", "#8aa4ff"), "alpine": ("ALP", "#ff6fb5"),
     "audi": ("AUD", "#8d95a1"), "haas": ("HAA", "#e4e7ec"), "williams": ("WIL", "#2aa4f4"),
     "aston_martin": ("AST", "#1f8f6d"), "cadillac": ("CAD", "#d8b45a"),
-    "alfa": ("ALF", "#a51d36"), "sauber": ("SAU", "#45d645"), "alphatauri": ("ALT", "#5a7fa8")}
+    "alfa": ("ALF", "#a51d36"), "sauber": ("SAU", "#45d645"), "alphatauri": ("ALT", "#5a7fa8"),
+    # teams of the past, for the history of a track
+    "renault": ("REN", "#f5d02a"), "brawn": ("BRA", "#c6e84a"), "jordan": ("JOR", "#e9c21d"),
+    "benetton": ("BEN", "#3fa7c9"), "team_lotus": ("LOT", "#b08d3c"), "lotus_f1": ("LOT", "#b08d3c"),
+    "toro_rosso": ("STR", "#3a55a5"), "force_india": ("FOR", "#f39a4a"),
+    "racing_point": ("RAC", "#f0a3c8"), "bmw_sauber": ("BMW", "#5b87c5"), "toyota": ("TOY", "#d8434e"),
+    "honda": ("HON", "#d9dde3"), "brabham": ("BRB", "#5f9e86"), "tyrrell": ("TYR", "#4a63b8"),
+    "ligier": ("LIG", "#4f86e0"), "maserati": ("MAS", "#a8324a"), "brm": ("BRM", "#5d7f5f")}
 NO_TEAM = "#8b93a0"
 LETTERS = {"de_vries": "DEV", "mick_schumacher": "MSC"}     # the others: first 3 of the last name
 

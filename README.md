@@ -13,6 +13,7 @@ best pit stops, and a championship simulator plays the rest of the season.
 
 Choose a Grand Prix, change the rules of the race, and try to beat the strategies of the real teams.
 Put any driver in any car, play the title fight again, and read the sealed predictions for 2027.
+Or look things up: results, standings, the calendar, every champion, and the history of every track.
 Nothing to install. If the page is asleep, one click wakes it up.
 
 [![The pit wall: the map of Monza, coloured by speed](docs/pit_wall.png)](https://dee-pit-wall.streamlit.app/)
@@ -202,6 +203,15 @@ is 2027.
 
 ![The diary tab: the sealed first page and the bets for 2027](docs/diary.png)
 
+### Results and history
+
+A quieter part of the page, with facts and no predictions: the calendar of 2027, results and standings
+since 2021, drivers, teams, all podiums and champions since 1950, and who won most on every track. Two
+things are our own: the standings show how fast a driver is without the car, and the calendar shows what
+the diary says.
+
+![The history of Sepang: every winner since 1999](docs/track_history.png)
+
 ### What a model may know
 
 | Model | Knows everything until | Status |
@@ -217,6 +227,7 @@ is 2027.
 |---|---|---|
 | [Jolpica-F1](https://github.com/jolpica/jolpica-f1) | Results, qualifying, sprints, schedule, drivers, teams, circuits | 2021-2026 |
 | Jolpica-F1 (old seasons) | Results and sprints, only to test the simulator and the forecast | 2010-2020 |
+| Jolpica-F1 (history) | Every podium and every world champion | 1950-2026 |
 | Jolpica-F1 (filled gaps) | Laps and pit stops that OpenF1 does not have | 7 races of 2023 and 2025 |
 | [OpenF1](https://openf1.org) | Laps, tyre stints, pit stops, weather, race control, results | 2023-2026 |
 | [FastF1](https://github.com/theOehrly/Fast-F1) | Laps, tyre stints, pit stops, weather, race control | 2021-2022 |
@@ -311,11 +322,13 @@ python -m f1platform title
 python -m f1platform simulator
 python -m f1platform history
 python -m f1platform forecast
+python -m f1platform seasons
 python -m streamlit run app/pit_wall_page.py
 ```
 
 `history` downloads the seasons 2010 to 2020 and takes about 8 minutes, because of the limit of the
-free API. `forecast` needs it. The badges and the flag behind the title are drawn by code: there are
+free API. `forecast` needs it. `seasons` asks for every champion once, which can take 10 minutes the
+first time. The badges and the flag behind the title are drawn by code: there are
 no official logos or photos.
 
 After every race of 2027, load the weekend into silver and write the next page of the diary. Push it
@@ -324,6 +337,7 @@ before the next race starts:
 ```
 python -m f1platform jolpica --season 2027
 python -m f1platform silver --season 2027
+python -m f1platform seasons
 python -m f1platform diary
 python -m f1platform diary --check
 ```
@@ -432,6 +446,7 @@ Airflow image to test the DAGs. Both are skipped on a laptop.
 - [x] Phase 7, part 2: the final exam on 2026
 - [x] Phase 7, part 3: driver or car, the title fight, a championship simulator, the 2027 forecast and
   the prediction diary
+- [x] Results, standings, calendar, champions and the history of every track on the page
 - [ ] During 2027: a new page in the diary after every race
 - [ ] Phase 8: our own API
 

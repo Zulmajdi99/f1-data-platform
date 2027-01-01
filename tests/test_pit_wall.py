@@ -10,6 +10,7 @@ from test_driver_car import make_small_tables
 from test_forecast_page import make_small_forecast
 from test_luck import make_luck
 from test_pit_stops import make_laps
+from test_seasons_page import FakeClient, make_silver
 from test_simulator_page import make_small_simulator
 from test_strategy import make_circuit
 from test_title_page import make_small_championship
@@ -20,9 +21,11 @@ from f1platform import (
     features,
     forecast_page,
     pit_wall,
+    seasons_page,
     simulator_page,
     strategy,
     title_page,
+    track_history,
     tracks,
 )
 from f1platform import laps as laps_module
@@ -92,6 +95,7 @@ def test_the_stints_fill_the_whole_race():
 def forget():
     """The page remembers what it learned. Every test starts with an empty memory."""
     st.cache_resource.clear()
+    st.cache_data.clear()
 
 
 def no_results():
@@ -112,6 +116,7 @@ def page(monkeypatch, tmp_path):
     monkeypatch.setattr(title_page, "FOLDER", tmp_path)
     monkeypatch.setattr(simulator_page, "FOLDER", tmp_path)
     monkeypatch.setattr(forecast_page, "FOLDER", tmp_path)
+    monkeypatch.setattr(seasons_page, "FOLDER", tmp_path)
     monkeypatch.setattr(simulator_page, "THROWS", 100)
     monkeypatch.setattr(diary, "FOLDER", tmp_path / "diary")
     monkeypatch.setattr(pit_wall, "NEW_RACES", {})
@@ -196,7 +201,7 @@ def test_the_page_works(page):
         "One race", "Best plan", "Engineer", "Track", "Undercut", "Safety car", "Strategy risk",
         "Beat the computer", "Against the teams",
         "The season", "Driver or car?", "Title fight", "Simulator", "2027 forecast",
-        "Prediction diary"]
+        "Prediction diary", "Results & history"]
     page.radio(key="mine_stops").set_value(2).run()
     assert not page.exception
     page.slider(key="cost_test").set_value(12.0).run()
@@ -380,3 +385,20 @@ def test_the_diary_tab(page, tmp_path):
     page.run()
     assert not page.exception
     assert any(box.label == "Better than the simple rule" for box in page.metric)
+
+
+def test_the_results_and_history_tabs(page, tmp_path):
+    assert any("python -m f1platform seasons" in box.value for box in page.info)
+    track_history.download(FakeClient(), tmp_path / "history", until=1959)
+    make_silver(tmp_path / "silver")
+    driver_car.save_tables(
+        seasons_page.make_tables(tmp_path / "history", tmp_path / "silver"), tmp_path)
+    page.run()
+    assert not page.exception
+    assert page.selectbox(key="history_track").options[0].endswith("Sepang, Malaysia")
+    page.selectbox(key="results_race_2026").set_value(1).run()
+    page.radio(key="results_event_2026_1").set_value("Sprint").run()
+    page.radio(key="standings_who").set_value("Teams").run()
+    page.selectbox(key="profile_drivers").set_value("a").run()
+    assert not page.exception
+    assert any("the sprint" in box.value for box in page.subheader)

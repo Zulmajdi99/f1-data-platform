@@ -22,6 +22,7 @@ Examples:
     python -m f1platform drivers
     python -m f1platform title
     python -m f1platform history
+    python -m f1platform seasons
     python -m f1platform simulator
     python -m f1platform forecast
     python -m f1platform diary
@@ -133,6 +134,8 @@ def build_parser() -> argparse.ArgumentParser:
     subparsers.add_parser("tracks", help="Download one fast lap per track, for the track families")
     subparsers.add_parser("drivers", help="Build the small tables for the 'Driver or car?' tab")
     subparsers.add_parser("history", help="Get the results of the old seasons, 2010 to 2020")
+    subparsers.add_parser("seasons", help="Get all podiums and champions since 1950, and build the "
+                                          "tables for 'Results & history'")
     subparsers.add_parser("simulator", help="Build the small tables for the 'Simulator' tab")
     diary_cmd = subparsers.add_parser("diary", help="Write the next page of the prediction diary")
     diary_cmd.add_argument("--check", action="store_true",
@@ -537,6 +540,14 @@ def run_history(args: argparse.Namespace) -> int:
     return 0
 
 
+def run_seasons(args: argparse.Namespace) -> int:
+    """Podiums and champions since 1950 from Jolpica, together with our own results since 2021."""
+    from f1platform import seasons_page, track_history
+
+    track_history.download()
+    return build_page_tables(seasons_page.make_tables)
+
+
 def run_simulator(args: argparse.Namespace) -> int:
     """The results, the sizes of the dice, and the chances after every round."""
     from f1platform import simulator_page
@@ -606,6 +617,7 @@ COMMANDS = {
     "drivers": run_drivers,
     "title": run_title,
     "history": run_history,
+    "seasons": run_seasons,
     "simulator": run_simulator,
     "forecast": run_forecast,
     "diary": run_diary,

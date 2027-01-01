@@ -21,13 +21,49 @@ COUNTRIES = {
     "Russian": "RU", "Saudi Arabian": "SA", "Singapore": "SG", "Spanish": "ES", "Styrian": "AT",
     "São Paulo": "BR", "Turkish": "TR", "United States": "US"}
 
+# The country of a track, in the words of Jolpica
+PLACES = {
+    "Argentina": "AR", "Australia": "AU", "Austria": "AT", "Azerbaijan": "AZ", "Bahrain": "BH",
+    "Belgium": "BE", "Brazil": "BR", "Canada": "CA", "China": "CN", "France": "FR", "Germany": "DE",
+    "Hungary": "HU", "India": "IN", "Italy": "IT", "Japan": "JP", "Korea": "KR", "Malaysia": "MY",
+    "Mexico": "MX", "Monaco": "MC", "Morocco": "MA", "Netherlands": "NL", "Portugal": "PT",
+    "Qatar": "QA", "Russia": "RU", "Saudi Arabia": "SA", "Singapore": "SG", "South Africa": "ZA",
+    "Spain": "ES", "Sweden": "SE", "Switzerland": "CH", "Turkey": "TR", "UAE": "AE", "UK": "GB",
+    "USA": "US"}
+
+# The nationality of a driver or a team. Rhodesia does not exist any more, so it gets no flag.
+PEOPLE = {
+    "American": "US", "Argentine": "AR", "Australian": "AU", "Austrian": "AT", "Belgian": "BE",
+    "Brazilian": "BR", "British": "GB", "Canadian": "CA", "Chilean": "CL", "Chinese": "CN",
+    "Colombian": "CO", "Czech": "CZ", "Danish": "DK", "Dutch": "NL", "Finnish": "FI",
+    "French": "FR", "German": "DE", "Hungarian": "HU", "Indian": "IN", "Indonesian": "ID",
+    "Irish": "IE", "Italian": "IT", "Japanese": "JP", "Liechtensteiner": "LI", "Malaysian": "MY",
+    "Mexican": "MX", "Monegasque": "MC", "New Zealander": "NZ", "Polish": "PL", "Portuguese": "PT",
+    "Russian": "RU", "South African": "ZA", "Spanish": "ES", "Swedish": "SE", "Swiss": "CH",
+    "Thai": "TH", "Uruguayan": "UY", "Venezuelan": "VE"}
+
+
+def draw(country: str) -> str:
+    """The two letters of a country as a flag: "IT" is the flag of Italy."""
+    return "".join(chr(0x1F1E6 + ord(letter) - ord("A")) for letter in country)
+
+
+def place_flag(country: str) -> str:
+    """The flag of the country of a track."""
+    return draw(PLACES.get(country, ""))
+
+
+def people_flag(nationality: str) -> str:
+    """The flag of a driver or a team."""
+    return draw(PEOPLE.get(nationality, ""))
+
 
 def flag(text: str) -> str:
     """The flag for the race in this text: "2026 Italian Grand Prix" or "Italian Grand Prix (Monza)".
     An unknown race gives an empty text."""
     race_name = re.sub(r"^\d+\.? +| \(.*\)$", "", text)
     country = COUNTRIES.get(race_name) or COUNTRIES.get(race_name.removesuffix(" Grand Prix"), "")
-    return "".join(chr(0x1F1E6 + ord(letter) - ord("A")) for letter in country)
+    return draw(country)
 
 
 def with_flag(text: str) -> str:
