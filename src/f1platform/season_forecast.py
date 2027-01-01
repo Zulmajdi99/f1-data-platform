@@ -108,3 +108,51 @@ def favourites(story: pd.DataFrame, who: str = "drivers") -> pd.DataFrame:
     return pd.DataFrame({"favourite": best[name], "chance": best["title"], "champion": real[name],
                          "chance_champion": real["title"],
                          "our_place": place[story["champion"]].to_numpy()}).reset_index()
+
+
+# ---------- 2027 ----------
+
+NEXT = 2027
+# All 22 seats, confirmed by 26 November 2026 (formula1.com). Names as in Jolpica
+GRID = {"mercedes": ["antonelli", "russell"], "ferrari": ["hamilton", "leclerc"],
+        "mclaren": ["norris", "piastri"], "red_bull": ["hadjar", "max_verstappen"],
+        "rb": ["arvid_lindblad", "lawson"], "alpine": ["colapinto", "gasly"],
+        "audi": ["bortoleto", "hulkenberg"], "haas": ["bearman", "rafael_camara"],
+        "williams": ["albon", "sainz"], "aston_martin": ["alonso", "stroll"],
+        "cadillac": ["bottas", "perez"]}
+RACES = 24                                          # the calendar of 16 September 2026
+SPRINTS = [1, 3, 4, 7, 8, 10, 14, 21, 23, 24]
+
+
+def next_lineup() -> pd.DataFrame:
+    """Who drives for which team in 2027."""
+    return pd.DataFrame([{"driver_id": driver, "constructor_id": team}
+                         for team, drivers in GRID.items() for driver in drivers])
+
+
+def next_calendar() -> pd.DataFrame:
+    """The races and the sprints of 2027."""
+    rows = [(number, "grand prix") for number in range(1, RACES + 1)]
+    rows += [(number, "sprint") for number in SPRINTS]
+    return pd.DataFrame(rows, columns=["round", "event"]).assign(season=NEXT)
+
+
+def play_next(points: pd.DataFrame, results: pd.DataFrame, throws: int = THROWS
+              ) -> dict[str, simulator.Games]:
+    """Play the season 2027. Cutoff: 1 January 2027."""
+    return play_season(winter.same_team(points), winter.same_team(results), next_lineup(),
+                       next_calendar(), NEXT, throws)
+
+
+def next_table(games: simulator.Games, points: pd.DataFrame) -> pd.DataFrame:
+    """Our chances, next to the simple rule that was just as good in the test."""
+    table = games.table().drop(columns="now")
+    won = champions(winter.same_team(points), games.who)
+    return table.assign(again=again_rule(table[WHO[games.who]], won, NEXT))
+
+
+def both_titles(games: dict[str, simulator.Games]) -> pd.DataFrame:
+    """In the same game: who wins the drivers' title AND who wins the teams' title? From 0 to 1."""
+    best = {who: pd.Series(one.names[one.rank.argmin(axis=1)], name=who)
+            for who, one in games.items()}
+    return pd.crosstab(best["drivers"], best["teams"], normalize="all")

@@ -81,3 +81,28 @@ def test_old_seasons_from_start_to_end():
         sums = story.groupby("season")[["title", "equal", "again", "champion"]].sum()
         assert sums.to_numpy() == pytest.approx(1)
         assert story["real_end"].gt(0).any()
+
+
+def test_the_grid_and_the_calendar_of_2027():
+    lineup, calendar = season_forecast.next_lineup(), season_forecast.next_calendar()
+    assert len(lineup) == 22 and lineup["driver_id"].is_unique
+    assert (lineup.groupby("constructor_id").size() == 2).all()
+    assert calendar["event"].value_counts().to_dict() == {"grand prix": 24, "sprint": 10}
+    assert not calendar.duplicated().any()
+
+
+def test_both_titles_in_the_same_game():
+    games = play()
+    both = season_forecast.both_titles(games)
+    assert both.to_numpy().sum() == pytest.approx(1)
+    table = games["drivers"].table().set_index("driver_id")["title"]
+    assert both.sum(axis=1).to_dict() == pytest.approx(table[table > 0].to_dict())
+
+
+def test_2027_from_start_to_end():
+    parts = make_seasons(range(2023, 2027))
+    points, results = (table.replace({"t0": "mercedes", "d0": "antonelli"}) for table in parts)
+    games = season_forecast.play_next(points, results, throws=200)
+    assert games["drivers"].end.shape == (200, 22) and games["teams"].end.shape == (200, 11)
+    table = season_forecast.next_table(games["drivers"], points)
+    assert table["title"].sum() == pytest.approx(1) == table["again"].sum()
