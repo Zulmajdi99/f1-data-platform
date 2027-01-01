@@ -696,7 +696,7 @@ with duel_tab:
         }, "red" if move == best_move else "silver", row["chance"]))
     st.html(look.cards(*shown))
     watch = st.radio("Watch", ["undercut", "overcut"], horizontal=True, key="watch")
-    st.iframe(look.duel_picture(watch, moves.loc[watch, "gap_after"], between), height=210)
+    st.iframe(look.duel_picture(watch, moves.loc[watch, "gap_after"], between), height="content")
     st.caption("The drawing shows the idea and the most likely end. The distances are not to scale.")
     st.altair_chart(look.draw_chances(
         chance_curve(circuit, duels, old_tyre, age, new_tyre, between), gap), width="stretch")
