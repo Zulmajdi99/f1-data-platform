@@ -7,13 +7,23 @@ import pytest
 import streamlit as st
 from streamlit.testing.v1 import AppTest
 from test_driver_car import make_small_tables
+from test_forecast_page import make_small_forecast
 from test_luck import make_luck
 from test_pit_stops import make_laps
 from test_simulator_page import make_small_simulator
 from test_strategy import make_circuit
 from test_title_page import make_small_championship
 
-from f1platform import driver_car, features, pit_wall, simulator_page, strategy, title_page, tracks
+from f1platform import (
+    driver_car,
+    features,
+    forecast_page,
+    pit_wall,
+    simulator_page,
+    strategy,
+    title_page,
+    tracks,
+)
 from f1platform import laps as laps_module
 
 PAGE = Path(__file__).parents[1] / "app" / "pit_wall_page.py"
@@ -89,6 +99,7 @@ def page(monkeypatch, tmp_path):
     monkeypatch.setattr(driver_car, "FOLDER", tmp_path)
     monkeypatch.setattr(title_page, "FOLDER", tmp_path)
     monkeypatch.setattr(simulator_page, "FOLDER", tmp_path)
+    monkeypatch.setattr(forecast_page, "FOLDER", tmp_path)
     monkeypatch.setattr(simulator_page, "THROWS", 100)
     return AppTest.from_file(str(PAGE), default_timeout=60).run()
 
@@ -125,7 +136,7 @@ def test_the_page_works(page):
     assert [tab.label.split(" ", 1)[1] for tab in page.tabs] == [
         "One race", "Best plan", "Engineer", "Track", "Undercut", "Safety car!", "2,000 races",
         "Beat the computer", "Against the teams",
-        "The season", "Driver or car?", "Title fight", "Simulator"]
+        "The season", "Driver or car?", "Title fight", "Simulator", "2027 forecast"]
     page.radio(key="mine_stops").set_value(2).run()
     assert not page.exception
     page.slider(key="cost_test").set_value(12.0).run()
@@ -245,6 +256,22 @@ def test_the_simulator_tab(page):
     page.button(key="sim_button").click().run()
     assert any("Season number 1" in text.value for text in page.markdown)
     page.radio(key="sim_who").set_value("Teams").run()
+    assert not page.exception
+
+
+def test_the_forecast_tab(page):
+    assert any("python -m f1platform forecast" in box.value for box in page.info)
+    driver_car.save_tables(make_small_forecast(), forecast_page.FOLDER)
+    page.run()
+    assert not page.exception
+    assert any("Only for fun" in box.value for box in page.warning)
+    assert page.selectbox(key="next_driver").options == ["Antonelli", "Max Verstappen", "Norris"]
+    page.selectbox(key="next_driver").set_value("max_verstappen").run()
+    both = [box.value for box in page.metric if box.label == "Both in the same season"]
+    assert both == ["7%"]
+    page.toggle(key="next_half").set_value(True).run()
+    assert any("Only the second half of 2026" in table.value.columns for table in page.dataframe)
+    page.radio(key="next_who").set_value("Teams").run()
     assert not page.exception
 
 

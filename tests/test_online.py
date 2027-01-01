@@ -30,7 +30,8 @@ def test_only_what_the_page_needs_goes_online(make_tables, monkeypatch, tmp_path
     for name in make_tables.WITH_2026:
         laps.to_parquet(tmp_path / f"{name}.parquet")
     sizes = make_tables.make_tables(tmp_path / "features")
-    assert sorted(sizes) == ["championship.parquet", "laps.parquet", "pre_race.parquet",
+    assert sorted(sizes) == ["championship.parquet", "laps.parquet", "next_both.parquet",
+                             "next_chances.parquet", "next_test.parquet", "pre_race.parquet",
                              "sim_results.parquet", "sim_rules.parquet", "sim_story.parquet",
                              "surprises.parquet", "team_pace.parquet", "teammate_gaps.parquet",
                              "track_laps.parquet"]
@@ -43,7 +44,7 @@ def test_the_page_needs_no_other_packages():
     """If a new tab needs a new package, online/requirements.txt must get it too."""
     code = ("import sys\n"
             "from f1platform import driver_car, engineer, features, look, replay\n"
-            "from f1platform import title_page, tracks\n"
+            "from f1platform import forecast_page, title_page, tracks\n"
             "big = {'torch', 'mlflow', 'duckdb', 'psycopg', 'matplotlib', 'alembic'}\n"
             "sys.exit(', '.join(big & set(sys.modules)) or 0)\n")      # any name here = an error
     answer = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True)

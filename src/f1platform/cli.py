@@ -23,6 +23,7 @@ Examples:
     python -m f1platform title
     python -m f1platform history
     python -m f1platform simulator
+    python -m f1platform forecast
 """
 import argparse
 
@@ -131,6 +132,7 @@ def build_parser() -> argparse.ArgumentParser:
     subparsers.add_parser("drivers", help="Build the small tables for the 'Driver or car?' tab")
     subparsers.add_parser("history", help="Get the results of the old seasons, 2010 to 2020")
     subparsers.add_parser("simulator", help="Build the small tables for the 'Simulator' tab")
+    subparsers.add_parser("forecast", help="Build the small tables for the '2027 forecast' tab")
     subparsers.add_parser("title", help="Build the small tables for the 'Title fight' tab")
 
     return parser
@@ -532,6 +534,16 @@ def run_simulator(args: argparse.Namespace) -> int:
     return build_page_tables(simulator_page.make_tables)
 
 
+def run_forecast(args: argparse.Namespace) -> int:
+    """Play 2027, and forecast 14 old seasons to see how good we are. About one minute."""
+    from f1platform import forecast_page, history
+
+    if not history.HISTORY.exists():
+        report_problem("\nThe old seasons are missing. Run this first: python -m f1platform history")
+        return 1
+    return build_page_tables(forecast_page.make_tables)
+
+
 def run_title(args: argparse.Namespace) -> int:
     """All the points, and the surprise drives."""
     from f1platform import title_page
@@ -561,6 +573,7 @@ COMMANDS = {
     "title": run_title,
     "history": run_history,
     "simulator": run_simulator,
+    "forecast": run_forecast,
 }
 
 

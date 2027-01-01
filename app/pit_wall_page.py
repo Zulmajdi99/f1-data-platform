@@ -8,7 +8,15 @@ from dataclasses import replace
 import pandas as pd
 import streamlit as st
 
-from f1platform import driver_car, engineer, look, simulator_page, title_page, tracks
+from f1platform import (
+    driver_car,
+    engineer,
+    forecast_page,
+    look,
+    simulator_page,
+    title_page,
+    tracks,
+)
 from f1platform.duels import chance_curve, compare_moves, find_pairs, learn_duels
 from f1platform.features import read_pre_race
 from f1platform.laps import DRY, read_laps
@@ -438,6 +446,62 @@ def show_simulator() -> None:
                "missed the title by 2 points.")
 
 
+def show_forecast() -> None:
+    """2027 before the first race. Everything is ready-made, the page only shows it."""
+    try:
+        tables = forecast_page.read_tables()
+    except FileNotFoundError:
+        st.info("The forecast tables are not there yet. Run this first: "
+                "python -m f1platform forecast")
+        return
+    st.warning("**Only for fun!** We tested this forecast on 14 old seasons. It was better than "
+               "giving everybody the same chance, but not better than the simple rule \"last "
+               "year's champion wins again\".")
+    st.write("Who wins in 2027? Made on **1 January 2027**, before any test or race. The computer "
+             "played the whole season 10,000 times.")
+    who = st.radio("Whose title?", ["Drivers", "Teams"], horizontal=True, key="next_who").lower()
+    table = forecast_page.choose(tables, who)
+    best, rule = table.iloc[0], table.loc[table["again"].idxmax()]
+    boxes = st.columns(3)
+    boxes[0].metric("Favourite", best["name"])
+    boxes[1].metric("Estimated chance", forecast_page.percent(best["title"]))
+    boxes[2].metric(f"Simple rule: {rule['name']} again", forecast_page.percent(rule["again"]))
+    st.altair_chart(forecast_page.draw_future(table), width="stretch")
+    st.caption("How to read it: the red dot is the average of all games, and the line holds 95% of "
+               "them. The number is the chance to be champion. Real seasons surprise us more: in "
+               "the test the real points were on the line in only 85% of the cases.")
+    what_if = st.toggle("What if only the second half of 2026 counts?", key="next_half")
+    st.dataframe(forecast_page.chance_table(table, what_if), hide_index=True, width="stretch")
+    if what_if:
+        st.caption("Verstappen was much stronger after round 11 of 2026. This is a what-if: we did "
+                   "not test if the second half says more about the next season.")
+
+    st.subheader("🤝 Your bet")
+    drivers, teams = forecast_page.pick_boxes(tables)
+    top_driver, top_team = (forecast_page.choose(tables, one)["id"][0] for one in
+                            ("drivers", "teams"))
+    left, right = st.columns(2)
+    driver = left.selectbox("Drivers' champion", list(drivers), format_func=drivers.get,
+                            index=list(drivers).index(top_driver), key="next_driver")
+    team = right.selectbox("Teams' champion", list(teams), format_func=teams.get,
+                           index=list(teams).index(top_team), key="next_team")
+    pick = forecast_page.your_pick(tables, driver, team)
+    boxes = st.columns(3)
+    boxes[0].metric(drivers[driver], forecast_page.percent(pick["driver"]))
+    boxes[1].metric(teams[team], forecast_page.percent(pick["team"]))
+    boxes[2].metric("Both in the same season", forecast_page.percent(pick["both"]))
+    st.caption("Car and driver go together: if a driver wins the title, their team often wins "
+               "too. So two picks from different teams come true together less often.")
+
+    st.subheader("Would this have worked before?")
+    old, right_ones, many = forecast_page.old_seasons(tables, who)
+    st.write(f"We stood before every old season and used only what we knew then. Our favourite won "
+             f"**{right_ones} of {many}** times.")
+    st.dataframe(old, hide_index=True, width="stretch", height="content")
+    st.caption("The biggest surprises came with big new rules, in 2014 and 2026. The engine rules "
+               "change a little in 2027 too, and the computer does not know that.")
+
+
 def choose_plan(race_laps: int, name: str) -> tuple[list[str], list[int]]:
     """The boxes to make your own strategy. name keeps the boxes of two tabs apart."""
     stops = st.radio("Pit stops", [1, 2, 3], horizontal=True, key=f"{name}_stops")
@@ -514,8 +578,8 @@ race_group, teams_group, season_group = st.tabs(
 
 # ---------- The season ----------
 
-driver_tab, title_tab, season_tab = season_group.tabs(
-    ["🏎️ Driver or car?", "👑 Title fight", "🔮 Simulator"])
+driver_tab, title_tab, season_tab, next_tab = season_group.tabs(
+    ["🏎️ Driver or car?", "👑 Title fight", "🔮 Simulator", "🔭 2027 forecast"])
 
 with driver_tab:
     show_driver_or_car()
@@ -525,6 +589,9 @@ with title_tab:
 
 with season_tab:
     show_simulator()
+
+with next_tab:
+    show_forecast()
 
 # ---------- Against the teams ----------
 
@@ -772,4 +839,4 @@ with luck_tab:
 st.divider()
 st.caption("The strategies are learned from the dry races of 2021 to 2025, without rain and traffic. "
            "\"Driver or car?\" and \"Title fight\" use 2021 to 2026, and "
-           "\"Simulator\" plays 2022 to 2026.")
+           "\"Simulator\" plays 2022 to 2026. \"2027 forecast\" learns from 2010 to 2026.")

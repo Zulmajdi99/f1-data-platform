@@ -13,7 +13,8 @@ from f1platform.tracks import TRACK_LAPS_PATH
 
 FIRST_LOCKED_SEASON = 2026          # the strategy tabs do not use it, so these laps stay at home
 WITH_2026 = ["teammate_gaps", "team_pace", "championship", "surprises",
-             "sim_results", "sim_rules", "sim_story"]
+             "sim_results", "sim_rules", "sim_story",
+             "next_chances", "next_both", "next_test"]
 TABLES = Path(__file__).resolve().parent / "tables" / "features"
 
 
