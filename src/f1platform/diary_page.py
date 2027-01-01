@@ -1,4 +1,4 @@
-"""The "Diary" tab: the sealed pages, the bets and the score. It only reads, it never writes.
+"""The "Prediction diary" tab: the sealed pages, the bets and the score. It only reads, it never writes.
 
 The two files in diary/ are in git, so the online page can read them directly.
 """

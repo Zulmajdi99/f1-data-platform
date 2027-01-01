@@ -99,6 +99,14 @@ def seats(data: Season, season: int) -> pd.DataFrame:
     return best.dropna(subset=["constructor_id"]).reset_index(drop=True)
 
 
+def not_rated(gaps: pd.DataFrame, seats: pd.DataFrame, season: int) -> list[str]:
+    """The names of the drivers that we cannot rate. They only drove against each other, so no chain
+    of teammates links them to the other drivers (Alfa Romeo in 2021)."""
+    here = gaps[gaps["season"] == season]
+    missing = set(here["driver_id"]) | set(here["teammate_id"])
+    return sorted(driver_name(driver) for driver in missing - set(seats["driver_id"]))
+
+
 # ---------- Swap the seats ----------
 
 

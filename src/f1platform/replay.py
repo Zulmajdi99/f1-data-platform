@@ -21,6 +21,7 @@ from f1platform.tyre_wear import PER_LAPS, measure_wear
 
 REPLAY_WEAR = 1.5       # between the wear in the lap times (1) and the wear that teams plan for (2)
 FEWEST_DRIVERS = 10
+EVERYBODY = 0.9         # this share of the cars stops on one lap: not a normal race
 OLD_ENOUGH = 8          # laps: nobody wants to change newer tyres, so then we do not ask
 
 # ---------- What really happened ----------
@@ -55,22 +56,47 @@ def real_plans(laps: pd.DataFrame) -> pd.DataFrame:
                                         ).reset_index(drop=True)
 
 
-def old_races(laps: pd.DataFrame, plans: pd.DataFrame) -> pd.DataFrame:
-    """The races that we can replay: the wear and the cost of a stop are known, and the stops look
-    normal. When most cars change tyres on the same lap, it was probably a red flag."""
+WET = "It rained. Our model only knows dry tyres, so it cannot judge a strategy in the rain."
+FREE_TYRES = ("There was a red flag at the start, and the drivers could change tyres for free. Many of "
+              "them never had to stop again, so you would not play the same race as they did.")
+TOGETHER = ("Nearly all cars changed tyres on the same lap. That happens with a red flag, or when the "
+            "whole field must drive through the pit lane. So it was not a normal strategy race.")
+NOT_MEASURED = ("We cannot measure the tyre wear or the pit stops of this race well enough, so the "
+                "seconds would not be fair.")
+
+
+def check_races(laps: pd.DataFrame, plans: pd.DataFrame) -> pd.DataFrame:
+    """Every race, with the reason why we cannot replay it. No reason = a good race.
+
+    Behind a normal safety car up to 87% of the cars stop on the same lap (France 2022). With a red
+    flag it is 94% or more. The rules ask for two different tyres: when many drivers show only one,
+    they changed tyres for free during a red flag at the start (Monaco 2024)."""
     wear = measure_wear(laps).set_index(RACE)["wear"].rename("real_wear") / PER_LAPS
     cost = cost_per_race(measure_stops(laps)).set_index(RACE)["cost"].rename("real_cost")
-    races = plans.groupby(RACE).agg(
+    every = laps.groupby(RACE).agg(
         race_name=("race_name", "first"), circuit_id=("circuit_id", "first"),
+        wet=("label", lambda label: (label == "rain race").any()))
+    plans = plans.assign(one_tyre=plans["tyres"].map(lambda tyres: len(set(tyres)) < 2))
+    races = plans.groupby(RACE).agg(
         race_laps=("race_laps", "first"), drivers=("driver_id", "size"),
-        not_seen=("not_seen", "mean"))
+        not_seen=("not_seen", "mean"), one_tyre=("one_tyre", "mean"))
     together = plans.explode("stop_laps").dropna(subset=["stop_laps"]).groupby(
         [*RACE, "stop_laps"]).size().groupby(RACE).max()
     races["together"] = together / races["drivers"]
-    races = races.join(wear).join(cost).dropna(subset=["real_wear", "real_cost"])
-    good = ((races["drivers"] >= FEWEST_DRIVERS) & (races["not_seen"] < 0.2)
-            & (races["together"] < 0.6))
-    return races[good].drop(columns=["not_seen", "together"]).reset_index()
+    races = every.join(races).join(wear).join(cost)
+    measured = (races[["real_wear", "real_cost", "together"]].notna().all(axis=1)
+                & (races["drivers"] >= FEWEST_DRIVERS))
+    races["reason"] = np.select(
+        [races["wet"], races["not_seen"] >= 0.2, races["one_tyre"] >= 0.2, races["together"] >= EVERYBODY, ~measured],
+        [WET, NOT_MEASURED, FREE_TYRES, TOGETHER, NOT_MEASURED], default="")
+    return races.drop(columns=["wet", "not_seen", "one_tyre", "together"]).reset_index()
+
+
+def old_races(laps: pd.DataFrame, plans: pd.DataFrame) -> pd.DataFrame:
+    """The races that we can replay."""
+    races = check_races(laps, plans)
+    races = races[races["reason"] == ""].drop(columns="reason").reset_index(drop=True)
+    return races.astype({"race_laps": int, "drivers": int})
 
 
 # ---------- The replay ----------

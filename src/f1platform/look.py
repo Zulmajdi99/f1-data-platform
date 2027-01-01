@@ -14,7 +14,7 @@ RED, SILVER, GREEN = "#ff2d3d", "#c9d1db", "#35d07f"
 # The title has its own racing font from Google Fonts (free to use, open font licence).
 STYLE = """<style>
 @import url('https://fonts.googleapis.com/css2?family=Racing+Sans+One&display=swap');
-.stApp { background: radial-gradient(1200px 500px at 75% -10%, #2a0a10 0%, #0a0b0e 55%); }
+.stApp { background: radial-gradient(1200px 500px at 75% -10%, #34151b 0%, #17191e 60%); }
 .stAppHeader { background: transparent !important; }
 .stApp h1 .stMarkdownColoredText { color: #ff2d3d !important;
                                    text-shadow: 0 0 28px rgba(255,45,61,.45); }
@@ -25,7 +25,7 @@ STYLE = """<style>
                            padding: 4px 2px; overflow: visible; }
 .stTabs [role="tablist"]::after, .stTabs .react-aria-SelectionIndicator { display: none; }
 .stTabs [data-testid="stTab"] { height: auto; padding: 9px 18px; border-radius: 999px;
-                                background: #23252d; transition: background .15s; }
+                                background: #2b2e36; transition: background .15s; }
 .stTabs [data-testid="stTab"] p { color: #fafafa; font-weight: 700; }
 .stTabs [data-testid="stTab"]:hover { background: #343742; }
 .stTabs [data-testid="stTab"][aria-selected="true"] { background: #e3182a; }
@@ -33,7 +33,7 @@ STYLE = """<style>
 .stTabs .stTabs [data-testid="stTab"][aria-selected="true"] {
     background: #3a1016; box-shadow: inset 0 0 0 1.5px #ff2d3d; }
 .cards { display: flex; gap: 18px; flex-wrap: wrap; }
-.card { flex: 1 1 300px; background: #101217; border: 1px solid #2b2f38; border-radius: 12px;
+.card { flex: 1 1 300px; background: #1f2228; border: 1px solid #3a3f4a; border-radius: 12px;
         padding: 18px 22px; }
 .card.red { border-color: #ff2d3d; box-shadow: 0 0 22px rgba(255,45,61,.28); }
 .card.silver { border-color: #8b93a0; }
@@ -42,22 +42,22 @@ STYLE = """<style>
 .card.red .name { color: #ff5a67; }
 .card .what { color: #a5acb8; margin-bottom: 10px; }
 .card .row { display: flex; justify-content: space-between; align-items: baseline; gap: 12px;
-             border-top: 1px solid #23262e; padding: 8px 0; }
+             border-top: 1px solid #31353e; padding: 8px 0; }
 .card .row span { color: #a5acb8; }
 .card .row b { font-size: 1.25rem; }
 .card .say { font-size: 1.1rem; padding: 6px 0 6px 12px; border-left: 3px solid #ff2d3d;
              margin: 8px 0; }
-.meter { height: 8px; border-radius: 4px; background: #23262e; overflow: hidden; }
+.meter { height: 8px; border-radius: 4px; background: #31353e; overflow: hidden; }
 .meter div { height: 100%; border-radius: 4px; }
 .card .who { display: flex; align-items: center; gap: 10px; }
 .fan { color: #a5acb8; font-size: .9rem; }
-.bet { display: flex; align-items: center; gap: 14px; border-top: 1px solid #23262e;
+.bet { display: flex; align-items: center; gap: 14px; border-top: 1px solid #31353e;
        padding: 10px 0; }
 .bet span { color: #a5acb8; flex: 1; }
 .bet small { display: block; color: #7d8593; }
 .bet b { font-size: 1.15rem; text-align: right; }
-.seal { display: flex; gap: 18px; align-items: center; background: #101217;
-        border: 1px solid #2b2f38; border-left: 4px solid #35d07f; border-radius: 12px;
+.seal { display: flex; gap: 18px; align-items: center; background: #1f2228;
+        border: 1px solid #3a3f4a; border-left: 4px solid #35d07f; border-radius: 12px;
         padding: 14px 20px; }
 .seal.broken { border-left-color: #ff2d3d; }
 .seal .big { font-size: 2rem; }
@@ -73,7 +73,7 @@ STYLE = """<style>
 .seal small { color: #a5acb8; }
 .bar { display: flex; align-items: center; gap: 12px; margin: 7px 0; }
 .bar .of { width: 130px; }
-.bar .line { flex: 1; height: 14px; background: #1b1e25; border-radius: 7px; overflow: hidden; }
+.bar .line { flex: 1; height: 14px; background: #2b2f37; border-radius: 7px; overflow: hidden; }
 .bar .line div { height: 100%; border-radius: 7px; }
 .bar b { width: 48px; text-align: right; }
 </style>"""
@@ -89,7 +89,7 @@ def chequered_flag(columns: int = 16, rows: int = 5, size: int = 44) -> str:
         left, right = column * size, (column + 1) * size
         for row in range(rows):
             one, two = wave(column) + row * size, wave(column + 1) + row * size
-            colour = SILVER if (column + row) % 2 == 0 else "#1b1e25"
+            colour = SILVER if (column + row) % 2 == 0 else "#2b2f37"
             squares.append(f'<path d="M{left} {one:.0f} L{right} {two:.0f} V{two + size:.0f} '
                            f'L{left} {one + size:.0f} Z" fill="{colour}" '
                            f'opacity="{0.5 * ((column + 1) / columns) ** 1.5:.2f}"/>')
@@ -193,14 +193,19 @@ def duel_picture(move: str, gap_after: float, laps_between: int) -> str:
         "@keyframes text1 { 0%, 44% { opacity: 1; } 46%, 100% { opacity: 0; } }",
         "@keyframes text2 { 0%, 46% { opacity: 0; } 48%, 100% { opacity: 1; } }"]
     words = 'x="20" y="28" fill="#fafafa" font-size="17" font-weight="700"'
-    return f"""<style>body {{ margin: 0; background: transparent; font-family: sans-serif; }}
+    # The drawing has its own small page, so it must load the font of our headings itself.
+    # overflow: hidden = never a scroll bar next to the drawing.
+    return f"""<style>
+    @import url('https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@600;700&display=swap');
+    html, body {{ margin: 0; overflow: hidden; background: transparent;
+                  font-family: 'Chakra Petch', sans-serif; font-weight: 600; }}
     {"".join(drives)}</style>
     <svg viewBox="0 0 1000 200" width="100%" role="img"
          aria-label="Two cars: {escape(move)}" style="display:block">
-      <path d="{track}" fill="none" stroke="#1b1e25" stroke-width="54"/>
+      <path d="{track}" fill="none" stroke="#2b2f37" stroke-width="54"/>
       <path d="{track}" fill="none" stroke="{SILVER}" stroke-width="2" opacity=".5"
             stroke-dasharray="14 12"/>
-      <path d="{pits}" fill="none" stroke="#1b1e25" stroke-width="30"/>
+      <path d="{pits}" fill="none" stroke="#2b2f37" stroke-width="30"/>
       <path d="{pits}" fill="none" stroke="{RED}" stroke-width="3"
             style="filter:drop-shadow(0 0 6px {RED})"/>
       <rect x="395" y="34" width="180" height="32" rx="4" fill="none" stroke="{RED}"/>

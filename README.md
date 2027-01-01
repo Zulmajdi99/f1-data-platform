@@ -141,8 +141,8 @@ stop? Every season is predicted with earlier seasons only. All numbers below are
 "Miss" is the Brier score: 0 is perfect, lower is better.
 
 The simulator adds up tyre wear and pit stops for every possible strategy, and then drives the race
-2,000 times with safety cars and bad luck drawn from real races. In a replay of 66 old races, its
-strategies would have beaten 79% of the real ones. That is on an empty track: traffic and overtaking
+2,000 times with safety cars and bad luck drawn from real races. In a replay of 71 old races, its
+strategies would have beaten 80% of the real ones. That is on an empty track: traffic and overtaking
 are not in the model, and one of its settings was chosen on these same races. The final exam below
 shows the honest number.
 
@@ -442,6 +442,9 @@ The data comes from [OpenF1](https://openf1.org) and
 [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/). The tables in `online/tables`
 are changed and combined from them and have the same licence: non-commercial use only. The seasons
 2021 and 2022 were loaded with [FastF1](https://github.com/theOehrly/Fast-F1).
+
+The round flags are made from [circle-flags](https://github.com/HatScripts/circle-flags) by HatScripts
+(MIT licence, in `src/f1platform/fonts`).
 
 This is a personal learning project. This website is unofficial and is not associated in any way with
 the Formula 1 companies. F1, FORMULA ONE, FORMULA 1, FIA FORMULA ONE WORLD CHAMPIONSHIP, GRAND PRIX and

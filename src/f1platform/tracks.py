@@ -1,6 +1,7 @@
 """Track families: describe every track with one fast qualifying lap, and put alike tracks together.
 
-The fast lap comes from OpenF1 (2023 to 2025), about 4 readings per second: speed, throttle and
+The fast lap comes from OpenF1 (2023 to 2025, and 2026 for a new track) or from FastF1 (2021 and
+2022, for the tracks that left the calendar). About 4 readings per second: speed, throttle and
 brake (car_data) and the place on the map (location).
 """
 import logging
@@ -21,7 +22,17 @@ from f1platform.silver import load_latest, read_silver
 
 logger = logging.getLogger(__name__)
 
-SEASONS = (2023, 2024, 2025)        # 2026 stays closed until the final exam
+SEASONS = (2023, 2024, 2025)        # the families are learned from these seasons
+NEW_TRACKS = {"madring": 2026, "sepang": 2026}          # from OpenF1
+# No race there since 2023, so OpenF1 does not know them. FastF1 does. In Sochi it rained in
+# qualifying, so there we take the second practice.
+OLD_TRACKS = {"istanbul": (2021, "Turkish Grand Prix", "Qualifying"),
+              "portimao": (2021, "Portuguese Grand Prix", "Qualifying"),
+              "ricard": (2022, "French Grand Prix", "Qualifying"),
+              "sochi": (2021, "Russian Grand Prix", "Practice 2")}
+# These tracks get a map, but they do not change the families
+EXTRA_TRACKS = NEW_TRACKS | {track: season for track, (season, _, _) in OLD_TRACKS.items()}
+ALL_SEASONS = (*SEASONS, 2026)
 TRACK_LAPS_PATH = settings.data_dir / "features" / "track_laps.parquet"
 STEP = 0.25                         # seconds between two points of a lap
 CLUES = ["full_throttle", "hard_braking", "slow_corners", "fast_corners"]
@@ -29,9 +40,10 @@ FAMILIES = ["Fast tracks", "Hard braking", "Slow corners"]
 # The official number of turns, 2023 to 2025. Checked on 31 December 2026 with Wikipedia and, where
 # sources disagree (Melbourne and Spa), with the circuit guides of formula1.com.
 TURNS = {"albert_park": 14, "americas": 20, "bahrain": 15, "baku": 20, "catalunya": 14,
-         "hungaroring": 14, "imola": 19, "interlagos": 15, "jeddah": 27, "losail": 16,
-         "marina_bay": 19, "miami": 19, "monaco": 19, "monza": 11, "red_bull_ring": 10,
-         "rodriguez": 17, "shanghai": 16, "silverstone": 18, "spa": 19, "suzuka": 18,
+         "hungaroring": 14, "imola": 19, "interlagos": 15, "istanbul": 14, "jeddah": 27,
+         "losail": 16, "madring": 22,
+         "marina_bay": 19, "miami": 19, "monaco": 19, "monza": 11, "portimao": 15,
+         "red_bull_ring": 10, "ricard": 15, "rodriguez": 17, "sepang": 15, "shanghai": 16, "silverstone": 18, "sochi": 18, "spa": 19, "suzuka": 18,
          "vegas": 17, "villeneuve": 14, "yas_marina": 16, "zandvoort": 14}
 COLOURS = {"Fast tracks": "#3d9bff", "Hard braking": "#ff2d3d", "Slow corners": "#ffc52e"}
 
@@ -69,7 +81,8 @@ def fastest_lap(records: list[dict]) -> dict | None:
     return min(timed, key=lambda lap: lap["lap_duration"]) if timed else None
 
 
-def download_fast_laps(client: HttpClient, races: pd.DataFrame, seasons=SEASONS) -> pd.DataFrame:
+def download_fast_laps(client: HttpClient, races: pd.DataFrame,
+                       seasons=ALL_SEASONS) -> pd.DataFrame:
     """The fastest qualifying lap per circuit, one row per quarter of a second.
     races: season, circuit_id and openf1_start_utc of every race."""
     best = {}
@@ -103,6 +116,43 @@ def download_fast_laps(client: HttpClient, races: pd.DataFrame, seasons=SEASONS)
                                     lap["lap_duration"]).assign(circuit_id=circuit_id,
                                                                 season=lap["season"]))
     return pd.concat(parts, ignore_index=True)
+
+
+def download_old_laps(saved: pd.DataFrame | None = None) -> pd.DataFrame:
+    """The tracks of 2021 and 2022, from FastF1. A lap that we already saved is not downloaded."""
+    import fastf1  # only here: the online page does not have this package
+    from fastf1 import _api
+
+    from f1platform.fastf1_sync import MIRROR
+
+    # FastF1 asks the official server first, and that one wants a paid F1 account: in a terminal
+    # the program would stop and ask for a password. The free mirror needs no account.
+    _api.base_url = MIRROR
+    cache = settings.data_dir / "cache" / "fastf1"
+    cache.mkdir(parents=True, exist_ok=True)
+    fastf1.Cache.configure(cache_dir=str(cache))
+    parts = []
+    for circuit_id, (season, race, session_name) in OLD_TRACKS.items():
+        if saved is not None and (saved["circuit_id"] == circuit_id).any():
+            parts.append(saved[saved["circuit_id"] == circuit_id])
+            continue
+        logger.info("%s %s: FastF1, %s", season, circuit_id, session_name)
+        session = fastf1.get_session(season, race, session_name)
+        session.load(laps=True, telemetry=True, weather=False, messages=False)
+        lap = session.laps.pick_fastest()
+        parts.append(from_fastf1(lap.get_car_data(), lap.get_pos_data(), lap["LapStartDate"],
+                                 lap["LapTime"].total_seconds()
+                                 ).assign(circuit_id=circuit_id, season=season))
+    return pd.concat(parts, ignore_index=True)
+
+
+def from_fastf1(car: pd.DataFrame, place: pd.DataFrame, start: pd.Timestamp, seconds: float
+                ) -> pd.DataFrame:
+    """FastF1 uses other names than OpenF1, and True and False for the brake."""
+    car = pd.DataFrame({"date": car["Date"], "speed": car["Speed"], "throttle": car["Throttle"],
+                        "brake": car["Brake"].astype(int) * 100})
+    place = pd.DataFrame({"date": place["Date"], "x": place["X"], "y": place["Y"]})
+    return make_track_lap(car, place, start.tz_localize("UTC"), seconds)
 
 
 # ---------- One lap -> points with speed and cornering ----------
@@ -166,13 +216,21 @@ def describe(track_laps: pd.DataFrame) -> pd.DataFrame:
 
 def same_scale(tracks: pd.DataFrame) -> np.ndarray:
     """Percent and counts cannot be compared. So: how unusual is this number for a track?"""
-    return StandardScaler().fit_transform(tracks[CLUES])
+    return StandardScaler().fit(old_tracks(tracks)[CLUES]).transform(tracks[CLUES])
+
+
+def old_tracks(tracks: pd.DataFrame) -> pd.DataFrame:
+    """The tracks that the families are learned from."""
+    return tracks[~tracks.index.isin(EXTRA_TRACKS)]
 
 
 def make_families(tracks: pd.DataFrame) -> pd.Series:
-    """K-means makes three groups of tracks that are alike. We only choose the names."""
-    groups = KMeans(3, n_init=50, random_state=0).fit_predict(same_scale(tracks))
-    middle = tracks[CLUES].groupby(groups).mean()
+    """K-means makes three groups of tracks that are alike. We only choose the names.
+    A new track joins the closest group."""
+    old = old_tracks(tracks)
+    model = KMeans(3, n_init=50, random_state=0).fit(same_scale(old))
+    groups = model.predict(same_scale(tracks))
+    middle = old[CLUES].groupby(model.labels_).mean()
     fast = middle["fast_corners"].idxmax()
     hard = middle["hard_braking"].drop(fast).idxmax()
     slow = next(group for group in middle.index if group not in (fast, hard))
@@ -262,8 +320,10 @@ def read_races() -> pd.DataFrame:
     """Season, circuit_id and start time of every race that OpenF1 knows and we may use."""
     circuits = read_laps()[[*RACE, "circuit_id"]].drop_duplicates()
     links = pd.concat([read_silver("crosswalk", "races", {"season": season})
-                       for season in SEASONS], ignore_index=True)
-    return links.merge(circuits, on=RACE)
+                       for season in ALL_SEASONS], ignore_index=True)
+    races = links.merge(circuits, on=RACE)
+    season_of_new = races["circuit_id"].map(NEW_TRACKS)
+    return races[races["season"].isin(SEASONS) | (races["season"] == season_of_new)]
 
 
 def save_track_laps(track_laps: pd.DataFrame):

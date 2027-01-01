@@ -66,7 +66,7 @@ def test_the_clues_of_a_track():
 
 
 def test_the_official_turns():
-    assert len(tracks.TURNS) == 24
+    assert len(tracks.TURNS) == 30
     assert min(tracks.TURNS, key=tracks.TURNS.get) == "red_bull_ring"
     assert max(tracks.TURNS, key=tracks.TURNS.get) == "jeddah"
 
@@ -77,6 +77,35 @@ def test_a_track_without_turns_is_not_in_the_picture():
     picture = tracks.draw_families(table, "fast_1", "turns", "Turns per lap").to_dict()
     (rows,) = picture["datasets"].values()
     assert len(rows) == 8
+
+
+def test_fastf1_gives_the_same_lap_as_openf1():
+    car, place = make_readings()
+    theirs = pd.DataFrame({"Date": pd.to_datetime(car["date"], format="ISO8601", utc=True).dt.tz_localize(None),
+                           "Speed": car["speed"], "Throttle": car["throttle"],
+                           "Brake": car["brake"] > 50})
+    where = pd.DataFrame({"Date": pd.to_datetime(place["date"], format="ISO8601", utc=True).dt.tz_localize(None),
+                          "X": place["x"], "Y": place["y"]})
+    ours = tracks.make_track_lap(car, place, START, 60)
+    same = tracks.from_fastf1(theirs, where, pd.Timestamp(START).tz_localize(None), 60)
+    pd.testing.assert_frame_equal(ours, same)
+
+
+def test_an_old_track_is_downloaded_only_once(monkeypatch, tmp_path):
+    monkeypatch.setattr(tracks.settings, "data_dir", tmp_path)
+    saved = pd.DataFrame({"circuit_id": [*tracks.OLD_TRACKS, "monza"], "seconds": 0.0})
+    assert set(tracks.download_old_laps(saved)["circuit_id"]) == set(tracks.OLD_TRACKS)
+
+
+def test_the_old_tracks_never_ask_for_an_f1_account(monkeypatch):
+    from fastf1 import _api
+    asked = []
+    monkeypatch.setattr(_api, "base_url", _api.base_url)     # back to normal after this test
+    monkeypatch.setattr(_api.Cache, "requests_get",
+                        lambda urls, **_: asked.extend(urls) or FakeResponse(404, {}))
+    tracks.download_old_laps(pd.DataFrame({"circuit_id": list(tracks.OLD_TRACKS)}))
+    _api.fetch_page("/static/2021/", "session_info")
+    assert asked and all(url.startswith("https://livetiming-mirror.fastf1.dev") for url in asked)
 
 
 def test_the_fastest_lap():
@@ -140,8 +169,14 @@ def test_download_only_once(bronze):
     pd.testing.assert_frame_equal(first, second)
 
 
-def test_2026_stays_closed():
+def test_a_new_track_does_not_change_the_families():
+    """The families come from 2023 to 2025. Sepang (2026) only joins the closest one."""
     assert max(tracks.SEASONS) == 2025
+    old = make_tracks()
+    new = pd.concat([old, old.loc[["slow_1"]].rename(index={"slow_1": "sepang"}) * 3])
+    families = tracks.make_families(new)
+    pd.testing.assert_series_equal(families.drop("sepang"), tracks.make_families(old))
+    assert tracks.look_alikes(old, "fast_0") == tracks.look_alikes(new, "fast_0")
 
 
 def test_the_families_get_the_right_names():

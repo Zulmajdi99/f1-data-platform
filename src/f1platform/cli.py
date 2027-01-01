@@ -497,6 +497,11 @@ def run_tracks(args: argparse.Namespace) -> int:
         report_problem("\nThe lap table is missing. Run this first: python -m f1platform features")
         return 1
     track_laps = tracks.download_fast_laps(make_openf1_client(), races)
+    saved = pd.read_parquet(tracks.TRACK_LAPS_PATH) if tracks.TRACK_LAPS_PATH.exists() else None
+    try:
+        track_laps = pd.concat([track_laps, tracks.download_old_laps(saved)], ignore_index=True)
+    except Exception as error:      # FastF1 can fail in many ways, and the other tracks are fine
+        report_problem(f"\nNo maps for the tracks of 2021 and 2022: {error}")
     path = tracks.save_track_laps(track_laps)
     print(f"\n{track_laps['circuit_id'].nunique()} tracks saved -> {path}")
     return 0

@@ -114,11 +114,17 @@ def faster_until(circuit: Circuit, soft: str, hard: str) -> int | None:
 
 
 def hungry_tracks(known: Knowledge, names: dict[str, str]) -> pd.DataFrame:
-    """Every track with the wear that we expect, the hungriest first."""
-    tracks = known.wear.groupby("circuit_id")["wear"].agg(races="size").reset_index()
+    """Every track with the wear that we expect, the hungriest first.
+    races = 0: there was no dry race that we could measure. The other tabs then use the average,
+    but that is a guess, so the track gets no place in the ranking: it stands at the bottom."""
+    races = known.wear.groupby("circuit_id").size()
+    tracks = races.reindex(races.index.union(list(names)), fill_value=0
+                           ).rename_axis("circuit_id").rename("races").reset_index()
     tracks["wear"] = blend(known.wear, tracks).to_numpy()
     tracks["track"] = tracks["circuit_id"].map(names)
-    return tracks.sort_values("wear", ascending=False, ignore_index=True)
+    tracks["measured"] = tracks["races"] > 0
+    return tracks.sort_values(["measured", "wear", "track"], ascending=[False, False, True],
+                              ignore_index=True)
 
 
 # ---------- Radio ----------
@@ -167,15 +173,20 @@ def draw_tyres(curves: pd.DataFrame) -> alt.Chart:
 
 
 def draw_tracks(tracks: pd.DataFrame, here: str) -> alt.LayerChart:
+    """A bar for every track that we measured, and only words for the others."""
     table = tracks.assign(chosen=tracks["circuit_id"] == here,
+                          wear=tracks["wear"].where(tracks["measured"], 0),
                           text=tracks["wear"].map("{:.2f}".format))
+    table["text"] = table["text"].where(table["measured"], "not measured yet")
+    table["colour"] = np.select([table["measured"], table["chosen"]], ["#fafafa", "#ff6b61"], "#9aa1ac")
     base = alt.Chart(table).encode(
         y=alt.Y("track:N", sort=None, title=None, axis=alt.Axis(labelLimit=300)),
         x=alt.X("wear:Q", title="Seconds per lap slower after 10 laps (longer = eats more tyres)"),
-        tooltip=["track", "races", alt.Tooltip("wear:Q", format=".2f")])
+        tooltip=["track", "races", alt.Tooltip("text:N", title="wear")])
     bars = base.mark_bar(size=14, cornerRadiusEnd=4).encode(
         color=alt.condition("datum.chosen", alt.value(RED), alt.value("#59606c")))
-    text = base.mark_text(align="left", dx=5, color="#fafafa").encode(text="text:N")
+    text = base.mark_text(align="left", dx=5).encode(
+        text="text:N", color=alt.Color("colour:N", scale=None))
     return (bars + text).properties(height=22 * len(table) + 50)
 
 

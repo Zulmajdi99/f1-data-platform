@@ -42,6 +42,27 @@ def test_a_lap_where_everybody_stops_is_a_red_flag():
     assert game.old_races(laps, plans).empty
 
 
+def test_free_tyres_at_a_red_flag_are_not_a_normal_race():
+    laps = make_laps(seasons=(2024,))
+    plans = game.real_plans(laps)
+    plans["tyres"] = [["HARD"] if car < 5 else ["MEDIUM", "HARD"] for car in range(len(plans))]
+    assert game.old_races(laps, plans).empty
+
+
+def test_many_stops_behind_a_safety_car_are_still_a_normal_race():
+    laps = make_laps(seasons=(2024,))
+    plans = game.real_plans(laps)
+    plans["stop_laps"] = [[12] if car < 11 else [20] for car in range(len(plans))]     # 11 of 14
+    assert len(game.old_races(laps, plans)) == 1
+
+
+def test_every_hidden_race_has_a_reason():
+    laps = make_laps(seasons=(2024, 2025))
+    laps.loc[(laps["season"] == 2025) & (laps["lap_number"] == 5), "label"] = "rain race"
+    races = game.check_races(laps, game.real_plans(laps)).set_index("season")
+    assert races["reason"].to_dict() == {2024: "", 2025: game.WET}
+
+
 def test_the_seconds_are_right():
     race = make_replay(safety_laps=[10])
     # soft 10 laps and hard 20 laps, with 1.5 x 0.1 wear per lap, and a stop of 20 seconds

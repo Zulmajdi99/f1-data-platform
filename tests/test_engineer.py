@@ -91,6 +91,25 @@ def test_the_risk_goes_from_good_to_bad():
     assert (table["usual_day"] <= table["bad_day"]).all()
 
 
+def test_a_track_without_a_dry_race_gets_the_average():
+    known = strategy.learn(make_laps())
+    tracks = engineer.hungry_tracks(known, {"test": "Test", "sepang": "Sepang"}).set_index("track")
+    assert tracks.loc["Sepang", "races"] == 0 and tracks.loc["Test", "races"] > 0
+    assert tracks.loc["Sepang", "wear"] == pytest.approx(known.wear["wear"].mean())
+
+
+def test_a_guess_gets_no_place_in_the_ranking():
+    known = strategy.learn(make_laps())
+    known.wear.loc[0, "wear"] -= 10
+    names = {"test": "Test", "sepang": "Sepang", "istanbul": "Istanbul"}
+    tracks = engineer.hungry_tracks(known, names)
+    assert tracks["track"].tolist() == ["Test", "Istanbul", "Sepang"]
+    drawn = engineer.draw_tracks(tracks, "sepang").to_dict()
+    rows = next(iter(drawn["datasets"].values()))
+    assert [row["text"] for row in rows[1:]] == ["not measured yet"] * 2
+    assert [row["wear"] for row in rows[1:]] == [0, 0]
+
+
 def test_the_pictures_can_be_made():
     laps = make_laps()
     tracks = engineer.hungry_tracks(strategy.learn(laps), {"test": "Test Grand Prix"})

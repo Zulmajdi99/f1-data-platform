@@ -1,4 +1,4 @@
-"""Tests for the "Diary" tab: the seal, the bets, the results file and the score."""
+"""Tests for the "Prediction diary" tab: the seal, the bets, the results file and the score."""
 import pandas as pd
 import pytest
 

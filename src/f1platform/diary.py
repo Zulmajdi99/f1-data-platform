@@ -9,7 +9,7 @@ was pushed. The rules, fixed before the season:
 - Page 1 = the forecast of notebook 52 and our bets. After round 3 and every later round: the title
   chances (the simulator) and the podium chances of the next race (the dice).
 
-Next to it stands diary/2027_results.csv with the real results, for the "Diary" tab of the page. That
+Next to it stands diary/2027_results.csv with the real results, for the "Prediction diary" tab of the page. That
 file is not a part of the diary: it is made again every time.
 """
 import hashlib

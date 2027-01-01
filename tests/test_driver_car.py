@@ -72,3 +72,12 @@ def test_the_command(monkeypatch, tmp_path, capsys):
     monkeypatch.setattr(driver_car, "make_tables", missing)
     assert cli.main(["drivers"]) == 1
     assert "python -m f1platform features" in capsys.readouterr().out
+
+
+def test_drivers_without_a_chain_are_named():
+    gaps = pd.DataFrame({"season": [2021, 2021, 2022], "driver_id": ["a", "x_y", "a"],
+                         "teammate_id": ["b", "z", "x_y"]})
+    seats = pd.DataFrame({"driver_id": ["a", "b"]})
+    assert driver_car.not_rated(gaps, seats, 2021) == ["X Y", "Z"]
+    assert driver_car.not_rated(gaps, seats, 2022) == ["X Y"]
+    assert driver_car.not_rated(gaps, pd.DataFrame({"driver_id": ["a", "x_y"]}), 2022) == []

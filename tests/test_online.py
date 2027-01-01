@@ -35,8 +35,8 @@ def test_only_what_the_page_needs_goes_online(make_tables, monkeypatch, tmp_path
                              "sim_results.parquet", "sim_rules.parquet", "sim_story.parquet",
                              "surprises.parquet", "team_pace.parquet", "teammate_gaps.parquet",
                              "track_laps.parquet"]
-    for name in ("laps", "pre_race"):           # the strategy tabs do not use 2026
-        assert pd.read_parquet(tmp_path / "features" / f"{name}.parquet")["season"].max() == 2025
+    for name in ("laps", "pre_race"):           # "Against the teams" also plays 2026
+        assert pd.read_parquet(tmp_path / "features" / f"{name}.parquet")["season"].max() == 2026
     assert "grid" not in pd.read_parquet(tmp_path / "features" / "pre_race.parquet")
 
 

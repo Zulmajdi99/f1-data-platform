@@ -4,3 +4,4 @@
 # Binary files: never touch
 *.parquet binary
 *.png binary
+*.woff2 binary

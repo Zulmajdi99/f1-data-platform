@@ -29,6 +29,12 @@ TRACKS = {
     "yas_marina": "Yas Marina", "zandvoort": "Zandvoort"}
 
 
+# New tracks of 2026. The strategy tabs learn from 2021 to 2025, so they do not know them.
+# The id -> the name, and the laps in the race.
+NEW_RACES = {"madring": ("Spanish Grand Prix", 57),
+             "sepang": ("Bahrain Grand Prix in Malaysia", 56)}
+
+
 def track_name(circuit_id: str) -> str:
     return TRACKS.get(circuit_id, circuit_id.replace("_", " ").title())
 
@@ -37,6 +43,12 @@ def circuit_names(laps: pd.DataFrame) -> dict[str, str]:
     """{"monza": "Italian Grand Prix (Monza)"}, sorted by name, with the newest name."""
     newest = laps.sort_values(["season", "round"]).groupby("circuit_id")["race_name"].last()
     return {circuit: f"{name} ({track_name(circuit)})" for circuit, name in newest.sort_values().items()}
+
+
+def add_new_races(names: dict[str, str]) -> dict[str, str]:
+    """The same list with the new tracks, still sorted by name."""
+    new = {circuit: f"{name} ({track_name(circuit)})" for circuit, (name, _) in NEW_RACES.items()}
+    return dict(sorted((new | names).items(), key=lambda one: one[1]))
 
 
 def check_plan(circuit: Circuit, tyres: list[str], stop_laps: list[int]) -> str | None:

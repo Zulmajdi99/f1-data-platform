@@ -36,6 +36,12 @@ def test_every_race_gets_its_newest_name():
     assert pit_wall.circuit_names(laps) == {"x": "New Grand Prix (X)"}
 
 
+def test_the_new_tracks_are_in_the_list_and_the_list_stays_sorted():
+    names = pit_wall.add_new_races({"monza": "Italian Grand Prix (Monza)", "baku": "A (Baku)"})
+    assert list(names) == ["baku", "sepang", "monza", "madring"]
+    assert names["sepang"] == "Bahrain Grand Prix in Malaysia (Sepang)"
+
+
 def test_tracks_have_proper_names():
     assert pit_wall.track_name("yas_marina") == "Yas Marina"
     assert pit_wall.track_name("some_new_track") == "Some New Track"
@@ -108,6 +114,7 @@ def page(monkeypatch, tmp_path):
     monkeypatch.setattr(forecast_page, "FOLDER", tmp_path)
     monkeypatch.setattr(simulator_page, "THROWS", 100)
     monkeypatch.setattr(diary, "FOLDER", tmp_path / "diary")
+    monkeypatch.setattr(pit_wall, "NEW_RACES", {})
     return AppTest.from_file(str(PAGE), default_timeout=60).run()
 
 
@@ -115,8 +122,52 @@ def start_the_race(page):
     return next(button for button in page.button if "Start the race" in button.label).click().run()
 
 
+def test_the_old_races_play_2026_too(page, monkeypatch):
+    """The newest season is on top, and the other tabs still learn without it."""
+    laps = laps_module.read_laps()
+    newest = laps[laps["season"] == laps["season"].max()].assign(season=2026)
+    other = newest.assign(round=99, circuit_id="sepang")
+    monkeypatch.setattr(laps_module, "read_laps",
+                        lambda: pd.concat([laps, newest, other]))
+    st.cache_resource.clear()
+    learned = []
+    learn = strategy.learn
+    monkeypatch.setattr(strategy, "learn", lambda laps: learned.append(laps) or learn(laps))
+    page = AppTest.from_file(str(PAGE), default_timeout=60).run()
+    assert not page.exception
+    options = page.selectbox(key="old_race").options
+    assert len(options) == 4 and [name[:4] for name in options] == ["2026", "2026", "2024", "2023"]
+    assert options[0].startswith("2026 Test (")         # two races with the same name
+    assert max(laps["season"].max() for laps in learned) == 2024
+
+
+def test_a_race_that_you_cannot_play_says_why(page, monkeypatch):
+    laps = laps_module.read_laps()
+    rain = laps[laps["season"] == laps["season"].max()].assign(season=2025, label="rain race")
+    monkeypatch.setattr(laps_module, "read_laps", lambda: pd.concat([laps, rain]))
+    st.cache_resource.clear()
+    page = AppTest.from_file(str(PAGE), default_timeout=60).run()
+    box = page.selectbox(key="old_race")
+    assert box.value == "2024 Test"                     # we start with a race that you can play
+    assert "not playable" in box.options[0]
+    box.set_value("2025 Test").run()
+    assert not page.exception
+    assert any("You cannot play this race" in info.value and "rained" in info.value
+               for info in page.info)
+
+
+def test_a_new_track_says_that_it_uses_the_average(page, monkeypatch):
+    monkeypatch.setattr(pit_wall, "NEW_RACES", {"sepang": ("A New Grand Prix", 56)})
+    st.cache_resource.clear()
+    page = AppTest.from_file(str(PAGE), default_timeout=60).run()
+    page.selectbox(key="circuit").set_value("sepang").run()
+    assert not page.exception
+    assert page.slider(key="laps_sepang").value == 56
+    assert any("Sepang is a new track" in info.value for info in page.info)
+
+
 def test_play_against_the_teams(page):
-    assert page.selectbox(key="old_race").options == ["2023 Test", "2024 Test"]
+    assert page.selectbox(key="old_race").options == ["2024 Test", "2023 Test"]      # newest on top
     page.radio(key="old_stops").set_value(1).run()
     page.number_input(key="old_stop_40_1_0").set_value(25).run()
     start_the_race(page)
@@ -142,10 +193,10 @@ def test_the_page_works(page):
     assert page.metric[0].value == "1"
     assert any("not associated in any way with the Formula 1" in box.value for box in page.caption)
     assert [tab.label.split(" ", 1)[1] for tab in page.tabs] == [
-        "One race", "Best plan", "Engineer", "Track", "Undercut", "Safety car!", "2,000 races",
+        "One race", "Best plan", "Engineer", "Track", "Undercut", "Safety car", "Strategy risk",
         "Beat the computer", "Against the teams",
         "The season", "Driver or car?", "Title fight", "Simulator", "2027 forecast",
-        "Diary"]
+        "Prediction diary"]
     page.radio(key="mine_stops").set_value(2).run()
     assert not page.exception
     page.slider(key="cost_test").set_value(12.0).run()

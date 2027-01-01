@@ -74,6 +74,7 @@ def test_the_picture_tells_the_right_story(move, gap_after):
     first = "YOU STOP" if move == "undercut" else "THE RIVAL STOPS"
     assert f"{first} FIRST" in picture
     assert "2 LAPS LATER" in picture
+    assert "overflow: hidden" in picture           # no scroll bar next to the drawing
 
 
 def test_text_in_a_card_can_never_become_html():
