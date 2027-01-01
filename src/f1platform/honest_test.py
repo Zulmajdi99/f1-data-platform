@@ -17,10 +17,10 @@ from sklearn.linear_model import LogisticRegression
 
 from f1platform import dice as one_race
 from f1platform import simulator
+from f1platform.simulator import FIRST_ROUND
 from f1platform.title_fight import points_left, season_table
 
 RACE = ["season", "round"]
-FIRST_ROUND = 3             # with fewer races nobody knows much
 SIMPLE = ["leader", "gap"]
 THROWS = 2_000
 

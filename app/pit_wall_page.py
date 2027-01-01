@@ -8,7 +8,7 @@ from dataclasses import replace
 import pandas as pd
 import streamlit as st
 
-from f1platform import driver_car, engineer, look, title_page, tracks
+from f1platform import driver_car, engineer, look, simulator_page, title_page, tracks
 from f1platform.duels import chance_curve, compare_moves, find_pairs, learn_duels
 from f1platform.features import read_pre_race
 from f1platform.laps import DRY, read_laps
@@ -144,8 +144,7 @@ def show_driver_or_car() -> None:
         st.info("The driver tables are not there yet. Run this first: python -m f1platform drivers")
         return
     st.write("Teammates drive the same car, so the gap between them shows the **driver**. What is "
-             "left of the pace is the **car**. Put any driver in any car! (The boxes on the left "
-             "do not change this tab.)")
+             "left of the pace is the **car**. Put any driver in any car!")
     one, two = st.columns(2)
     kind = one.radio("What do you want to see?", driver_car.KINDS, horizontal=True, key="kind")
     data = ratings[kind]
@@ -291,7 +290,7 @@ def show_title_fight() -> None:
         st.info("The title tables are not there yet. Run this first: python -m f1platform title")
         return
     st.write("A championship is like a bank account: every sprint and every Grand Prix is a "
-             "deposit. (The boxes on the left do not change this tab.)")
+             "deposit.")
     left, right = st.columns(2)
     who = left.radio("Whose title?", ["Drivers", "Teams"], horizontal=True, key="title_who").lower()
     seasons = sorted(every_point["season"].unique().tolist(), reverse=True)
@@ -350,6 +349,95 @@ def show_title_fight() -> None:
              "the team, the form of the driver adds nothing. So \"on a roll\" is mostly the car.")
 
 
+@st.cache_resource(show_spinner="Opening the simulator...")
+def open_simulator():
+    return simulator_page.read_tables()
+
+
+@st.cache_resource(show_spinner="Playing 5,000 seasons...", max_entries=20)
+def play_season(season: int, after: int, team: str | None, change: float):
+    """The same boxes always give the same answer."""
+    upgrade = {team: change} if change else None
+    return simulator_page.play(open_simulator(), season, after, upgrade)
+
+
+def throw_one_season() -> None:
+    st.session_state["sim_throw"] = st.session_state.get("sim_throw", 0) + 1
+
+
+def show_simulator() -> None:
+    """Stand after a round, and play the rest of the season."""
+    try:
+        tables = open_simulator()
+    except FileNotFoundError:
+        st.info("The simulator tables are not there yet. Run these first: "
+                "python -m f1platform title and then python -m f1platform simulator")
+        return
+    st.write("Stand after a race, and play the rest of the season **5,000 times** with dice. "
+             "The simulator knows only the results so far and the calendar of what is left.")
+    left, middle, right = st.columns([1, 1, 2])
+    who = left.radio("Whose title?", ["Drivers", "Teams"], horizontal=True, key="sim_who").lower()
+    seasons = sorted(tables["sim_rules"]["season"].tolist(), reverse=True)
+    season = middle.selectbox("Season", seasons, key="sim_season")
+    points = tables["championship"]
+    points = points[points["season"] == season]
+    last = int(points["round"].max())
+    races = title_page.race_labels(points)
+    after = right.select_slider("We stand after round", range(3, last), value=(last + 1) // 2,
+                                format_func=races.get, key=f"sim_after_{season}")
+
+    st.markdown("**What if a team brings an upgrade now?**")
+    left, right = st.columns([1, 2])
+    now = tables["sim_results"].query("season == @season and round == @after")
+    teams = sorted(now["constructor_id"].unique(), key=driver_car.team_name)
+    team = left.selectbox("Team", teams, format_func=driver_car.team_name,
+                          key=f"sim_team_{season}")
+    words = right.select_slider("Their car is from now on", list(simulator_page.UPGRADES),
+                                value="No change", key=f"sim_upgrade_{season}")
+    change = simulator_page.UPGRADES[words]
+    games = play_season(season, after, team if change else None, change)[who]
+    before = play_season(season, after, None, 0.0)[who] if change else None
+
+    known, best = simulator_page.what_is_known(points, after), games.table().iloc[0]
+    boxes = st.columns(4)
+    boxes[0].metric("Favourite", title_page.nice(best.iloc[0], who))
+    boxes[1].metric("Estimated chance", simulator_page.percent(best["title"]))
+    boxes[2].metric("Grands Prix left", known["races"])
+    boxes[3].metric("Sprints left", known["sprints"])
+    real = None
+    if st.toggle("Show what really happened", key="sim_real"):
+        real = points.groupby(title_page.WHO[who])["points"].sum()
+    st.dataframe(simulator_page.chance_table(games, before, real), hide_index=True,
+                 width="stretch")
+    st.caption("How to read it: 30% = champion in 1,500 of the 5,000 games. We tested this on old "
+               "seasons: when it said about 30%, it happened in about 30% of the cases. But there "
+               "were only 14 champions, so it is an estimate and not a proof. The range of the "
+               "points is a little too narrow: the real end was inside in 93% of the cases.")
+
+    st.subheader("🎲 Throw one season")
+    st.button("Throw the dice", on_click=throw_one_season, key="sim_button")
+    throw = st.session_state.get("sim_throw", 0)
+    if throw:
+        upgrade = {team: change} if change else None
+        game = simulator_page.one_game(simulator_page.play(tables, season, after, upgrade, 1,
+                                                           seed=throw)[who])
+        st.write(f"Season number {throw}: **{game['Name'][0]}** is the champion!")
+        st.dataframe(game, hide_index=True, width="stretch")
+        st.caption("This is one possible end. Throw again, and it can be somebody else.")
+
+    st.subheader(f"The whole story of {season}")
+    story, top = simulator_page.story_lines(tables, season, who)
+    chosen = st.multiselect("Lines in the picture", sorted(story["name"].unique(), key=str.lower),
+                            default=top, max_selections=len(title_page.COLOURS),
+                            key=f"sim_lines_{who}_{season}")
+    if chosen:
+        st.altair_chart(simulator_page.draw_story(story, chosen, after), width="stretch")
+    st.caption("How to read it: after every round we played the rest again, without your what-if "
+               "upgrade. The dashed line is the round where you stand. A comeback is hard to see "
+               "before it starts: after round 15 of 2025 Verstappen had less than 1%, and he "
+               "missed the title by 2 points.")
+
+
 def choose_plan(race_laps: int, name: str) -> tuple[list[str], list[int]]:
     """The boxes to make your own strategy. name keeps the boxes of two tabs apart."""
     stops = st.radio("Pit stops", [1, 2, 3], horizontal=True, key=f"{name}_stops")
@@ -366,6 +454,53 @@ def choose_plan(race_laps: int, name: str) -> tuple[list[str], list[int]]:
     return tyres, stop_laps
 
 
+def random_race(labels: list[str]) -> None:
+    st.session_state["old_race"] = random.choice(labels)
+
+
+def show_result(replay, plans, label: str, game: dict) -> None:
+    """The big moment: you, the computer and the real drivers in one list."""
+    drivers = all_drivers(replay, plans)
+    mine = seconds_lost(replay, game["tyres"], game["stop_laps"])
+    machine_tyres, machine_stops = computer_drives(replay)
+    machine = seconds_lost(replay, machine_tyres, machine_stops)
+    beaten = int((drivers["seconds"] > mine).sum())
+    against = f"{abs(machine - mine):.1f} seconds " + ("faster" if mine < machine else "slower")
+    scores = st.session_state.setdefault("scores", {})
+    scores.setdefault(label, {"You beat": f"{beaten} of {len(drivers)} drivers",
+                              "Against the computer": against})
+
+    place = 1 + len(drivers) - beaten
+    words = f"Your strategy is number {place} of {len(drivers) + 1}"
+    if beaten >= len(drivers) * 0.75:
+        st.success(f"## 🏆 {words}!\nYou beat {beaten} of the {len(drivers)} real strategies.")
+    elif beaten >= len(drivers) * 0.4:
+        st.info(f"## 👍 {words}\nYou beat {beaten} of the {len(drivers)} real strategies.")
+    else:
+        st.warning(f"## 🔧 {words}\nYou beat {beaten} of the {len(drivers)} real strategies.")
+    st.write(f"You were **{against}** than the computer.")
+
+    podium = drivers[drivers["finish_position"] <= 3].sort_values("finish_position")
+    rows = [("You", game["tyres"], game["stop_laps"], mine),
+            ("Computer", machine_tyres, machine_stops, machine)]
+    rows += [(f"P{driver.finish_position:.0f} {nice_name(driver.driver_id)}", driver.tyres,
+              driver.stop_laps, driver.seconds) for driver in podium.itertuples()]
+    top = drivers.iloc[0]
+    rows.append((f"Best strategy: {nice_name(top['driver_id'])}", top["tyres"], top["stop_laps"],
+                 top["seconds"]))
+    fastest = min(row[3] for row in rows)
+    shown = pd.DataFrame([{"name": f"{name}  +{lost - fastest:.1f} s",
+                           "tyres": " - ".join(tyres), "stop_laps": stops}
+                          for name, tyres, stops, lost in rows])
+    st.altair_chart(draw_stints(stints(shown, replay.real.race_laps), replay.real.race_laps),
+                    width="stretch")
+    out = sorted(replay.safety_laps)
+    st.write("🚨 Slow laps behind a safety car: " + (", ".join(map(str, out)) if out else "none"))
+    st.caption("How to read it: +5.0 s = this strategy loses 5 seconds against the best one here, "
+               "if everybody drives the same car. P1, P2 and P3 are the real podium. A fast car can "
+               "win with a slow strategy, so the winner is not always on top.")
+
+
 st.html(look.STYLE)
 st.title("The :red[pit wall]")
 try:
@@ -374,27 +509,106 @@ except FileNotFoundError:
     st.error("The lap table is missing. Run this first: python -m f1platform features")
     st.stop()
 
-# ---------- Left: choose a race, and play with "what if" ----------
+race_group, teams_group, season_group = st.tabs(
+    ["🏁 One race", "👥 Against the teams", "🏆 The season"])
 
-with st.sidebar:
-    st.header("The race")
+# ---------- The season ----------
+
+driver_tab, title_tab, season_tab = season_group.tabs(
+    ["🏎️ Driver or car?", "👑 Title fight", "🔮 Simulator"])
+
+with driver_tab:
+    show_driver_or_car()
+
+with title_tab:
+    show_title_fight()
+
+with season_tab:
+    show_simulator()
+
+# ---------- Against the teams ----------
+
+with teams_group:
+    try:
+        old_laps, old_plans, races = open_old_races()
+        labels = races.index.tolist()
+    except FileNotFoundError:
+        labels = []
+    if not labels:
+        st.info("There are no old races to replay yet.")
+    else:
+        st.write("Go back in time! Choose an old race and make your strategy, **before** you know "
+                 "what happened. Then see if you beat the real teams.")
+        one, two = st.columns([3, 1], vertical_alignment="bottom")
+        label = one.selectbox("Old race", labels, key="old_race")
+        two.button("🎲 Surprise me", on_click=random_race, args=[labels], width="stretch")
+        race = races.loc[label]
+        replay = make_replay(old_laps, race, *learn_before(int(race["season"])))
+        game = st.session_state.get("game", {})
+        if game.get("race") != label:
+            game = st.session_state["game"] = {"race": label, "stage": "plan"}
+
+        if game["stage"] == "plan":
+            st.html(look.cards(look.card("Before the race", "This is all that you know", {
+                "Laps": f"{replay.before.race_laps}",
+                "A pit stop costs about": f"{replay.before.stop_cost:.1f} s",
+                "10 laps old tyres are slower by": f"{replay.before.wear * 10:.2f} s per lap",
+                "Tyres that teams used here": ", ".join(replay.before.options),
+            }, "red")))
+            tyres, stop_laps = choose_plan(replay.before.race_laps, "old")
+            problem = check_plan(replay.before, tyres, stop_laps)
+            if problem:
+                st.warning(problem)
+            if st.button("🚦 Start the race", type="primary", disabled=bool(problem)):
+                question = next_question(replay, tyres, stop_laps)
+                game.update(tyres=tyres, stop_laps=stop_laps, question=question,
+                            stage="question" if question else "done")
+                st.rerun()
+        elif game["stage"] == "question":
+            lap, changed = game["question"]
+            planned = next(stop for stop in game["stop_laps"] if stop > lap)
+            st.error(f"## 🚨 Lap {lap}: a safety car!\nYour next stop is planned on lap "
+                     f"{planned}. A stop now is about {replay.luck.saved:.1f} seconds cheaper.")
+            now, wait = st.columns(2)
+            if now.button("📻 Box now!", type="primary", width="stretch"):
+                game.update(stop_laps=changed, stage="done")
+                st.rerun()
+            if wait.button("Stay out", width="stretch"):
+                game.update(stage="done")
+                st.rerun()
+        else:
+            here = old_plans[(old_plans["season"] == race["season"])
+                             & (old_plans["round"] == race["round"])]
+            show_result(replay, here, label, game)
+            if st.button("Play this race again"):
+                game["stage"] = "plan"
+                st.rerun()
+        if st.session_state.get("scores"):
+            st.subheader("Your season")
+            st.dataframe(pd.DataFrame(st.session_state["scores"]).T, width="stretch")
+            st.caption("Only your first try of every race counts. After that you know the answer! "
+                       "Refresh the page to start a new season.")
+
+# ---------- One race: choose a race, and play with "what if" ----------
+
+with race_group:
+    boxes = st.columns([1.3, 1, 1, 1, 1])
     ids = list(names)
-    here = st.selectbox("Grand Prix", ids, format_func=names.get, key="circuit",
-                        index=ids.index("monza") if "monza" in ids else 0)
+    here = boxes[0].selectbox("Grand Prix", ids, format_func=names.get, key="circuit",
+                              index=ids.index("monza") if "monza" in ids else 0)
     real = known.circuit(here)
-    st.header("What if...")
     usual = {f"cost_{here}": round(real.stop_cost, 1), f"wear_{here}": 100,
              f"laps_{here}": real.race_laps, f"start_{here}": "Any tyre"}
     for key, value in usual.items():
         st.session_state.setdefault(key, value)     # only the first time
-    stop_cost = st.slider("A pit stop costs (seconds)", 10.0, 40.0, step=0.1, key=f"cost_{here}")
-    wear = st.slider("The tyres wear (100% = as usual)", 50, 200, step=10, format="%d%%",
-                     key=f"wear_{here}")
-    race_laps = st.slider("Laps in the race", 20, 90, key=f"laps_{here}")
-    start_tyre = st.selectbox("Start on", ["Any tyre", *DRY], key=f"start_{here}")
+    stop_cost = boxes[1].slider("A stop costs (seconds)", 10.0, 40.0, step=0.1, key=f"cost_{here}")
+    wear = boxes[2].slider("Tyre wear (100% = usual)", 50, 200, step=10, format="%d%%",
+                           key=f"wear_{here}")
+    race_laps = boxes[3].slider("Laps in the race", 20, 90, key=f"laps_{here}")
+    start_tyre = boxes[4].selectbox("Start on", ["Any tyre", *DRY], key=f"start_{here}")
+    changed = (stop_cost, wear, race_laps, start_tyre) != tuple(usual.values())
     st.button("↺ Back to the real values", on_click=st.session_state.update, args=[usual],
-              disabled=(stop_cost, wear, race_laps, start_tyre) == tuple(usual.values()),
-              key="reset", width="stretch")
+              disabled=not changed, key="reset")
 
 circuit = engineer.other_length(
     replace(real, stop_cost=stop_cost, wear=real.wear * wear / 100), race_laps)
@@ -405,15 +619,14 @@ table = all_strategies(circuit)
 if start_tyre != "Any tyre" and not table.empty:
     table = engineer.start_on(table, circuit.race_laps, start_tyre)
 if table.empty:
-    st.warning("No sensible strategy for this race. Change something on the left.")
+    race_group.warning("No sensible strategy for this race. Change one of the boxes.")
     st.stop()
 best = table.iloc[0]
 best_tyres = best["tyres"].split(" - ")
 
-(plan_tab, track_tab, driver_tab, title_tab, engineer_tab, teams_tab, duel_tab, game_tab, radio_tab,
- luck_tab) = st.tabs(
-    ["📋 Best plan", "🗺️ Track", "🏎️ Driver or car?", "👑 Title fight", "🔧 Engineer",
-     "🏆 Against the teams", "⚔️ Undercut", "🎮 Beat the computer", "🚨 Safety car!", "🎲 2,000 races"])
+(plan_tab, engineer_tab, track_tab, duel_tab, radio_tab, luck_tab, game_tab) = race_group.tabs(
+    ["📋 Best plan", "🔧 Engineer", "🗺️ Track", "⚔️ Undercut", "🚨 Safety car!", "🎲 2,000 races",
+     "🎮 Beat the computer"])
 
 # ---------- 1. The best plan ----------
 
@@ -437,14 +650,6 @@ with plan_tab:
 
 with track_tab:
     show_track(here, names)
-
-# ---------- Driver or car? ----------
-
-with driver_tab:
-    show_driver_or_car()
-
-with title_tab:
-    show_title_fight()
 
 # ---------- The engineer's corner ----------
 
@@ -564,118 +769,7 @@ with luck_tab:
         "bad_day": "Seconds behind on a bad day (worst 1 in 10)"})
     st.dataframe(shown.round(1), width="stretch")
 
-# ---------- 6. You against the teams ----------
-
-
-def random_race(labels: list[str]) -> None:
-    st.session_state["old_race"] = random.choice(labels)
-
-
-def show_result(replay, plans, label: str, game: dict) -> None:
-    """The big moment: you, the computer and the real drivers in one list."""
-    drivers = all_drivers(replay, plans)
-    mine = seconds_lost(replay, game["tyres"], game["stop_laps"])
-    machine_tyres, machine_stops = computer_drives(replay)
-    machine = seconds_lost(replay, machine_tyres, machine_stops)
-    beaten = int((drivers["seconds"] > mine).sum())
-    against = f"{abs(machine - mine):.1f} seconds " + ("faster" if mine < machine else "slower")
-    scores = st.session_state.setdefault("scores", {})
-    scores.setdefault(label, {"You beat": f"{beaten} of {len(drivers)} drivers",
-                              "Against the computer": against})
-
-    place = 1 + len(drivers) - beaten
-    words = f"Your strategy is number {place} of {len(drivers) + 1}"
-    if beaten >= len(drivers) * 0.75:
-        st.success(f"## 🏆 {words}!\nYou beat {beaten} of the {len(drivers)} real strategies.")
-    elif beaten >= len(drivers) * 0.4:
-        st.info(f"## 👍 {words}\nYou beat {beaten} of the {len(drivers)} real strategies.")
-    else:
-        st.warning(f"## 🔧 {words}\nYou beat {beaten} of the {len(drivers)} real strategies.")
-    st.write(f"You were **{against}** than the computer.")
-
-    podium = drivers[drivers["finish_position"] <= 3].sort_values("finish_position")
-    rows = [("You", game["tyres"], game["stop_laps"], mine),
-            ("Computer", machine_tyres, machine_stops, machine)]
-    rows += [(f"P{driver.finish_position:.0f} {nice_name(driver.driver_id)}", driver.tyres,
-              driver.stop_laps, driver.seconds) for driver in podium.itertuples()]
-    top = drivers.iloc[0]
-    rows.append((f"Best strategy: {nice_name(top['driver_id'])}", top["tyres"], top["stop_laps"],
-                 top["seconds"]))
-    fastest = min(row[3] for row in rows)
-    shown = pd.DataFrame([{"name": f"{name}  +{lost - fastest:.1f} s",
-                           "tyres": " - ".join(tyres), "stop_laps": stops}
-                          for name, tyres, stops, lost in rows])
-    st.altair_chart(draw_stints(stints(shown, replay.real.race_laps), replay.real.race_laps),
-                    width="stretch")
-    out = sorted(replay.safety_laps)
-    st.write("🚨 Slow laps behind a safety car: " + (", ".join(map(str, out)) if out else "none"))
-    st.caption("How to read it: +5.0 s = this strategy loses 5 seconds against the best one here, "
-               "if everybody drives the same car. P1, P2 and P3 are the real podium. A fast car can "
-               "win with a slow strategy, so the winner is not always on top.")
-
-
-with teams_tab:
-    try:
-        old_laps, old_plans, races = open_old_races()
-        labels = races.index.tolist()
-    except FileNotFoundError:
-        labels = []
-    if not labels:
-        st.info("There are no old races to replay yet.")
-    else:
-        st.write("Go back in time! Choose an old race and make your strategy, **before** you know "
-                 "what happened. Then see if you beat the real teams. (The boxes on the left "
-                 "do not change this tab.)")
-        one, two = st.columns([3, 1], vertical_alignment="bottom")
-        label = one.selectbox("Old race", labels, key="old_race")
-        two.button("🎲 Surprise me", on_click=random_race, args=[labels], width="stretch")
-        race = races.loc[label]
-        replay = make_replay(old_laps, race, *learn_before(int(race["season"])))
-        game = st.session_state.get("game", {})
-        if game.get("race") != label:
-            game = st.session_state["game"] = {"race": label, "stage": "plan"}
-
-        if game["stage"] == "plan":
-            st.html(look.cards(look.card("Before the race", "This is all that you know", {
-                "Laps": f"{replay.before.race_laps}",
-                "A pit stop costs about": f"{replay.before.stop_cost:.1f} s",
-                "10 laps old tyres are slower by": f"{replay.before.wear * 10:.2f} s per lap",
-                "Tyres that teams used here": ", ".join(replay.before.options),
-            }, "red")))
-            tyres, stop_laps = choose_plan(replay.before.race_laps, "old")
-            problem = check_plan(replay.before, tyres, stop_laps)
-            if problem:
-                st.warning(problem)
-            if st.button("🚦 Start the race", type="primary", disabled=bool(problem)):
-                question = next_question(replay, tyres, stop_laps)
-                game.update(tyres=tyres, stop_laps=stop_laps, question=question,
-                            stage="question" if question else "done")
-                st.rerun()
-        elif game["stage"] == "question":
-            lap, changed = game["question"]
-            planned = next(stop for stop in game["stop_laps"] if stop > lap)
-            st.error(f"## 🚨 Lap {lap}: a safety car!\nYour next stop is planned on lap "
-                     f"{planned}. A stop now is about {replay.luck.saved:.1f} seconds cheaper.")
-            now, wait = st.columns(2)
-            if now.button("📻 Box now!", type="primary", width="stretch"):
-                game.update(stop_laps=changed, stage="done")
-                st.rerun()
-            if wait.button("Stay out", width="stretch"):
-                game.update(stage="done")
-                st.rerun()
-        else:
-            here = old_plans[(old_plans["season"] == race["season"])
-                             & (old_plans["round"] == race["round"])]
-            show_result(replay, here, label, game)
-            if st.button("Play this race again"):
-                game["stage"] = "plan"
-                st.rerun()
-        if st.session_state.get("scores"):
-            st.subheader("Your season")
-            st.dataframe(pd.DataFrame(st.session_state["scores"]).T, width="stretch")
-            st.caption("Only your first try of every race counts. After that you know the answer! "
-                       "Refresh the page to start a new season.")
-
 st.divider()
 st.caption("The strategies are learned from the dry races of 2021 to 2025, without rain and traffic. "
-           "\"Driver or car?\" and \"Title fight\" use 2021 to 2026.")
+           "\"Driver or car?\" and \"Title fight\" use 2021 to 2026, and "
+           "\"Simulator\" plays 2022 to 2026.")

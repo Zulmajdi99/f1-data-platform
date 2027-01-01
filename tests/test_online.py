@@ -31,6 +31,7 @@ def test_only_what_the_page_needs_goes_online(make_tables, monkeypatch, tmp_path
         laps.to_parquet(tmp_path / f"{name}.parquet")
     sizes = make_tables.make_tables(tmp_path / "features")
     assert sorted(sizes) == ["championship.parquet", "laps.parquet", "pre_race.parquet",
+                             "sim_results.parquet", "sim_rules.parquet", "sim_story.parquet",
                              "surprises.parquet", "team_pace.parquet", "teammate_gaps.parquet",
                              "track_laps.parquet"]
     for name in ("laps", "pre_race"):           # the strategy tabs do not use 2026

@@ -9,10 +9,11 @@ from streamlit.testing.v1 import AppTest
 from test_driver_car import make_small_tables
 from test_luck import make_luck
 from test_pit_stops import make_laps
+from test_simulator_page import make_small_simulator
 from test_strategy import make_circuit
 from test_title_page import make_small_championship
 
-from f1platform import driver_car, features, pit_wall, strategy, title_page, tracks
+from f1platform import driver_car, features, pit_wall, simulator_page, strategy, title_page, tracks
 from f1platform import laps as laps_module
 
 PAGE = Path(__file__).parents[1] / "app" / "pit_wall_page.py"
@@ -87,6 +88,8 @@ def page(monkeypatch, tmp_path):
     monkeypatch.setattr(tracks, "TRACK_LAPS_PATH", tmp_path / "track_laps.parquet")
     monkeypatch.setattr(driver_car, "FOLDER", tmp_path)
     monkeypatch.setattr(title_page, "FOLDER", tmp_path)
+    monkeypatch.setattr(simulator_page, "FOLDER", tmp_path)
+    monkeypatch.setattr(simulator_page, "THROWS", 100)
     return AppTest.from_file(str(PAGE), default_timeout=60).run()
 
 
@@ -119,7 +122,10 @@ def test_the_safety_car_asks_a_question(page):
 def test_the_page_works(page):
     assert not page.exception
     assert page.metric[0].value == "1"
-    assert len(page.tabs) == 10
+    assert [tab.label.split(" ", 1)[1] for tab in page.tabs] == [
+        "One race", "Best plan", "Engineer", "Track", "Undercut", "Safety car!", "2,000 races",
+        "Beat the computer", "Against the teams",
+        "The season", "Driver or car?", "Title fight", "Simulator"]
     page.radio(key="mine_stops").set_value(2).run()
     assert not page.exception
     page.slider(key="cost_test").set_value(12.0).run()
@@ -128,6 +134,18 @@ def test_the_page_works(page):
     page.toggle(key="safety_car").set_value(True).run()
     page.radio(key="watch").set_value("overcut").run()
     assert not page.exception
+
+
+def test_the_boxes_stand_inside_one_race(page, monkeypatch):
+    assert not page.sidebar.children
+    one_race = page.tabs[0]
+    assert [box.label for box in one_race.selectbox][:2] == ["Grand Prix", "Start on"]
+    plans = strategy.all_strategies             # and now a race without any sensible plan
+    monkeypatch.setattr(strategy, "all_strategies", lambda circuit: plans(circuit).head(0))
+    page.run()
+    assert not page.exception
+    assert any("Change one of the boxes" in box.value for box in page.warning)
+    assert any("python -m f1platform title" in box.value for box in page.info)  # the other groups still work
 
 
 def test_the_button_brings_the_real_values_back(page):
@@ -206,6 +224,27 @@ def test_the_title_fight_tab(page):
     assert any("the surprises start in 2023" in box.value for box in page.info)
     page.button(key="title_reset").click().run()
     assert page.selectbox(key="title_change").value == "Swap two drivers"
+    assert not page.exception
+
+
+def test_the_simulator_tab(page):
+    assert any("python -m f1platform simulator" in box.value for box in page.info)
+    driver_car.save_tables(make_small_simulator(), simulator_page.FOLDER)
+    page.run()
+    assert not page.exception
+    assert page.selectbox(key="sim_season").options == ["2025"]
+    teams = page.selectbox(key="sim_team_2025").options
+    assert teams == sorted(teams) and len(teams) == 10
+    page.select_slider(key="sim_after_2025").set_value(5).run()
+    left = [box.value for box in page.metric if box.label in ("Grands Prix left", "Sprints left")]
+    assert left == ["1", "0"]
+    page.select_slider(key="sim_upgrade_2025").set_value("Much faster").run()
+    page.toggle(key="sim_real").set_value(True).run()
+    assert any({"Without the change", "Real end"} <= set(table.value.columns)
+               for table in page.dataframe)
+    page.button(key="sim_button").click().run()
+    assert any("Season number 1" in text.value for text in page.markdown)
+    page.radio(key="sim_who").set_value("Teams").run()
     assert not page.exception
 
 

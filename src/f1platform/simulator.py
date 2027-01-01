@@ -16,6 +16,7 @@ from f1platform.title_fight import DOUBLE_POINTS, FASTEST_LAP, WHO
 from f1platform.what_if import points_for
 
 THROWS = 10_000
+FIRST_ROUND = 3             # with fewer races nobody knows much
 COUNTBACK = [1e-3, 1e-5, 1e-7]          # same points? first the most wins, then seconds, thirds
 
 
@@ -100,7 +101,8 @@ def finish(who: str, bank: pd.DataFrame, won: np.ndarray, medals: list[np.ndarra
 
 
 def play(points: pd.DataFrame, results: pd.DataFrame, after: int, rules: Rules,
-         throws: int = THROWS, seed: int = 0) -> dict[str, Games]:
+         throws: int = THROWS, seed: int = 0, upgrade: dict[str, float] | None = None
+         ) -> dict[str, Games]:
     """Play the rest of ONE season. Gives the games for drivers and for teams.
 
     Every game first draws one strength per driver (we never know it exactly) and one change per
@@ -108,13 +110,16 @@ def play(points: pd.DataFrame, results: pd.DataFrame, after: int, rules: Rules,
 
     The change always has the size of one half season. Our estimate is the average of the races so
     far, and we need the average of the races to come. If you cut a season in two parts, the middles
-    of the two parts are always half a season away from each other, wherever you cut."""
+    of the two parts are always half a season away from each other, wherever you cut.
+
+    upgrade = what if? {"red_bull": 0.3} makes that car stronger from now on."""
     past, season = points[points["round"] <= after], int(points["season"].iloc[0])
     random = np.random.default_rng(seed)
     strength = one_race.rate(results[results["round"] <= after],
                              rules.strength_dice or rules.dice)
     strengths = one_race.draw_strengths(strength, rules.dice, throws, random, 1, rules.jumps)
     drivers, seat = strength.table["driver_id"], strength.table["constructor_id"]
+    strengths = strengths + seat.map(upgrade or {}).fillna(0).to_numpy(float)
     team = np.unique(seat, return_inverse=True)[1]
     sprint_dice = replace(rules.dice, not_finish=rules.sprint_out)
 
@@ -141,7 +146,7 @@ def play(points: pd.DataFrame, results: pd.DataFrame, after: int, rules: Rules,
 
 
 def chances_per_round(points: pd.DataFrame, results: pd.DataFrame, rules: Rules, who="drivers",
-                      first_round: int = 3, throws: int = 2_000) -> pd.DataFrame:
+                      first_round: int = FIRST_ROUND, throws: int = 2_000) -> pd.DataFrame:
     """Stand after every round of ONE season, and play the rest again. One row per name."""
     rows = []
     for after in range(first_round, int(points["round"].max())):
