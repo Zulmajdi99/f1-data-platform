@@ -236,6 +236,9 @@ def test_the_cards_and_the_profiles(tables):
     assert f"--team:{badges.colour('mercedes')}" in cards
     assert cards.count('class="small') == 3 and cards.count('class="group') == 2
     assert cards.index("Bob B") < cards.index("Cat C") and ".0<" not in cards    # place 1, not 1.0
+    assert cards.count('class="number"') == 3 and "Number " not in cards
+    tables["season_results"]["car_number"] = None                 # not known? Then no number at all
+    assert 'class="number"' not in seasons_page.driver_cards(tables, 2026)
     teams = seasons_page.team_cards(tables, 2026)
     assert teams.index("Bob B") < teams.index("Cat C") and 'data-go="teams:mercedes"' in teams
     assert "2026" in seasons_page.by_season(tables, "drivers", "a")

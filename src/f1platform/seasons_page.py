@@ -459,17 +459,17 @@ def driver_cards(tables: dict[str, pd.DataFrame], season: int) -> str:
     people = tables["season_drivers"].set_index("driver_id")
     results = one_season(tables["season_results"], season).sort_values("round")
     teams = badges.teams_of(results)                         # changed teams? Then the last one counts
-    numbers_ = results.groupby("driver_id")["car_number"].unique()
+    numbers_ = {one: cars.dropna().unique() for one, cars in results.groupby("driver_id")["car_number"]}
 
     def card(driver: str, words: str = "") -> str:
         drove = results.loc[results["driver_id"] == driver, "constructor_id"].unique()
         also = ", ".join(team_name(one) for one in drove if one != teams[driver])
         picture = badges.driver_image(driver, teams[driver]) + flag_html(
             people_flag(people["nationality"][driver]))
-        number = f"Number {numbers_[driver][0]}" if len(numbers_[driver]) == 1 else ""   # until about
-        also = f"also drove for {also}" if also else ""                   # 1973 it changed every race
-        return look.small_card(people["name"][driver], escape(
-            " · ".join(part for part in (words, number, also) if part)),
+        number = look.car_number(numbers_[driver][0]) if len(numbers_[driver]) == 1 else ""   # until
+        also = f"also drove for {also}" if also else ""             # about 1973 it changed every race
+        return look.small_card(people["name"][driver], number + escape(
+            " · ".join(part for part in (words, also) if part)),
                                season_numbers(table.loc[driver]),
                                badges.colour(teams[driver]), picture, f"drivers:{driver}")
 

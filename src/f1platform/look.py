@@ -95,6 +95,8 @@ STYLE = """<style>
 .small[data-go] .who::after { content: "\\203A"; color: #7d8593; margin-left: auto; font-size: 1.3em;
   line-height: 1; }
 .small[data-go]:hover .who::after, .small[data-go]:focus-visible .who { color: #ff5a67; }
+.small .what .number { font-family: 'Racing Sans One', 'Chakra Petch', sans-serif; color: #fafafa;
+  font-size: 2rem; line-height: 1.1; margin-right: 12px; vertical-align: middle; }
 .small .what .one { display: flex; margin: 3px 0; }
 .small .also { min-height: 1.5em; font-size: .82rem; color: #7d8593; white-space: nowrap;
   overflow: hidden; text-overflow: ellipsis; }
@@ -192,6 +194,11 @@ def small_card(name: str, what: str, numbers: dict[str, str], colour: str, badge
     return (f'<div class="small" style="--team:{colour}"{click}><div class="who">{badges}'
             f'<span>{escape(name)}</span></div><div class="what">{what}</div>'
             f'<div class="four">{parts}</div></div>')
+
+
+def car_number(number) -> str:
+    """The number of a driver, big and in the racing font of the page title."""
+    return f'<span class="number" title="Car number">{escape(str(number))}</span>'
 
 
 def group(badge: str, name: str, cards: list[str], wide: bool = False) -> str:
