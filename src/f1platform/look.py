@@ -76,11 +76,30 @@ STYLE = """<style>
 .bar .line { flex: 1; height: 14px; background: #2b2f37; border-radius: 7px; overflow: hidden; }
 .bar .line div { height: 100%; border-radius: 7px; }
 .bar b { width: 48px; text-align: right; }
+.group { flex: 1 1 560px; }
+.group .head { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 1.15rem;
+  margin: 8px 0 10px; }
+.group .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(max(270px, 40%), 1fr)); }
+.group .small { max-width: none; }
+@media (min-width: 1100px) { .group { max-width: calc(50% - 9px); }
+  .group.wide { flex-basis: 100%; max-width: none; }
+  .group.wide .cards { grid-template-columns: repeat(4, 1fr); } }
 .small { flex: 1 1 270px; max-width: 420px; background: #1f2228; border: 1px solid #3a3f4a;
          border-radius: 12px; padding: 14px 18px; }
-.small.red { border-color: #ff2d3d; box-shadow: 0 0 16px rgba(255,45,61,.25); }
+.small { border-color: var(--team); transition: box-shadow .2s;
+  box-shadow: 0 0 14px color-mix(in srgb, var(--team) 30%, transparent); }
+.small:hover { box-shadow: 0 0 26px color-mix(in srgb, var(--team) 60%, transparent); }
 .small .who { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 1.08rem; }
 .small .what { color: #a5acb8; font-size: .9rem; margin: 4px 0 10px; }
+.small[data-go] { cursor: pointer; }
+.small[data-go] .who::after { content: "\\203A"; color: #7d8593; margin-left: auto; font-size: 1.3em;
+  line-height: 1; }
+.small[data-go]:hover .who::after, .small[data-go]:focus-visible .who { color: #ff5a67; }
+.small .what .one { display: flex; margin: 3px 0; }
+.small .also { min-height: 1.5em; font-size: .82rem; color: #7d8593; white-space: nowrap;
+  overflow: hidden; text-overflow: ellipsis; }
+.cards.even { display: grid; grid-template-columns: repeat(auto-fill, minmax(270px, 1fr)); }
+.cards.even .small { max-width: none; }
 .small .four { display: flex; justify-content: space-between; }
 .small .four span { color: #a5acb8; font-size: .8rem; }
 .small .four b { display: block; color: #fafafa; font-size: 1.2rem; }
@@ -97,6 +116,12 @@ STYLE = """<style>
 .list .up { color: #35d07f; }
 .list .down { color: #ff5a67; }
 .list small { color: #a5acb8; }
+.list .several { display: flex; flex-wrap: wrap; gap: 4px 20px; }
+.list .go { background: none; border: none; padding: 0; margin: 0; color: inherit; font: inherit;
+  cursor: pointer; display: inline-flex; align-items: center; vertical-align: middle; }
+.list .go::after { content: "\\203A"; color: #7d8593; margin-left: 8px; font-size: 1.25em;
+  line-height: 1; }
+.list .go:hover, .list .go:focus-visible, .list .go:hover::after { color: #ff5a67; }
 .one { display: inline-flex; align-items: center; gap: 9px; vertical-align: middle; }
 .pill { display: inline-block; padding: 1px 10px; border-radius: 999px; background: #3a1016;
         box-shadow: inset 0 0 0 1px #ff2d3d; font-size: .8rem; }
@@ -155,13 +180,23 @@ def card(name: str, what: str, rows: dict[str, str], colour: str, meter: float |
             f'<div class="what">{escape(what)}</div>{bar}{lines}</div>')
 
 
-def small_card(name: str, what: str, numbers: dict[str, str], first: bool, badges: str) -> str:
-    """A flat card for a long list: a name and a few numbers next to each other."""
+def small_card(name: str, what: str, numbers: dict[str, str], colour: str, badges: str, go: str = ""
+               ) -> str:
+    """A card for a long list: a name and a few numbers, with a border that glows in the team colour.
+
+    what = ready-made HTML. go = where a click on the card goes, see go_button."""
     parts = "".join(f"<span>{escape(label)}<b>{escape(value)}</b></span>"
                     for label, value in numbers.items())
-    return (f'<div class="small{" red" if first else ""}"><div class="who">{badges}'
-            f'<span>{escape(name)}</span></div><div class="what">{escape(what)}</div>'
+    click = f' role="button" tabindex="0" data-go="{escape(go)}"' if go else ""
+    return (f'<div class="small" style="--team:{colour}"{click}><div class="who">{badges}'
+            f'<span>{escape(name)}</span></div><div class="what">{what}</div>'
             f'<div class="four">{parts}</div></div>')
+
+
+def group(badge: str, name: str, cards: list[str], wide: bool = False) -> str:
+    """Cards that belong together, such as two teammates, under one name. wide = the whole page."""
+    return (f'<div class="group{" wide" if wide else ""}"><div class="head">{badge}<span>{escape(name)}</span></div>'
+            f'<div class="cards">{"".join(cards)}</div></div>')
 
 
 def radio(says: list[str]) -> str:
@@ -171,8 +206,9 @@ def radio(says: list[str]) -> str:
             f'<div class="what">Your engineer (simulated)</div>{lines}</div>')
 
 
-def cards(*parts: str) -> str:
-    return f'<div class="cards">{"".join(parts)}</div>'
+def cards(*parts: str, even: bool = False) -> str:
+    """even = every card gets the same width, also in the last row."""
+    return f'<div class="cards{" even" if even else ""}">{"".join(parts)}</div>'
 
 
 def one(picture: str, name: str, small: str = "") -> str:
@@ -195,6 +231,43 @@ def table(heads: list[str], rows: list[list[str]], right: tuple[str, ...] = (),
         lines.append(f'<tr class="{kind}">{cells}</tr>')
     return (f'<div class="scroll"><table class="list"><thead><tr>{top}</tr></thead>'
             f'<tbody>{"".join(lines)}</tbody></table></div>')
+
+
+# Our own HTML with things to click. Streamlit's HTML cannot tell Python what was clicked; this can.
+# Every button says where to go, such as "drivers:hamilton". The browser opens the right tab and
+# scrolls there, and the page gets the words and fills in the boxes.
+CLICKS = """
+const PLACES = {
+  race: ["Results", ".st-key-results_season"],
+  drivers: ["Drivers", ".st-key-profile_drivers"],
+  teams: ["Teams", ".st-key-profile_teams"],
+  track: ["Track history", ".st-key-history_track"],
+};
+export default function({ data, parentElement, setTriggerValue }) {
+  const box = parentElement.querySelector(".clicks");
+  if (box.innerHTML !== data.html) box.innerHTML = data.html;
+  const go = (event) => {
+    const button = event.target.closest("[data-go]");
+    if (!button) return;
+    event.preventDefault();
+    const [tab, place] = PLACES[button.dataset.go.split(":")[0]];
+    const tabs = [...document.querySelectorAll('[role="tab"]')];
+    const wanted = tabs.filter((one) => one.textContent.trim().endsWith(tab)).pop();
+    if (wanted && wanted.getAttribute("aria-selected") !== "true") wanted.click();
+    setTriggerValue("go", button.dataset.go);
+    setTimeout(() => document.querySelector(place)?.scrollIntoView({ block: "center" }), 150);
+  };
+  box.onclick = go;
+  box.onkeydown = (event) => {
+    if (event.key === "Enter" || event.key === " ") go(event);
+  };
+}
+"""
+
+
+def go_button(where: str, cell: str) -> str:
+    """A cell that you can click. where = "race:2026:5", "drivers:hamilton", "teams:haas" or "track:spa"."""
+    return f'<button class="go" data-go="{escape(where)}">{cell}</button>'
 
 
 def car(colour: str, name: str, path: str, move: str) -> str:

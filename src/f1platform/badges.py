@@ -22,9 +22,12 @@ TEAMS = {
     "benetton": ("BEN", "#3fa7c9"), "team_lotus": ("LOT", "#b08d3c"), "lotus_f1": ("LOT", "#b08d3c"),
     "toro_rosso": ("STR", "#3a55a5"), "force_india": ("FOR", "#f39a4a"),
     "racing_point": ("RAC", "#f0a3c8"), "bmw_sauber": ("BMW", "#5b87c5"), "toyota": ("TOY", "#d8434e"),
+    "hrt": ("HRT", "#b9a98a"), "virgin": ("VIR", "#c43c46"), "marussia": ("MAR", "#d0553c"),
+    "manor": ("MAN", "#4b7fd1"), "caterham": ("CAT", "#2f9a55"), "lotus_racing": ("LOT", "#4c8f4a"),
     "honda": ("HON", "#d9dde3"), "brabham": ("BRB", "#5f9e86"), "tyrrell": ("TYR", "#4a63b8"),
     "ligier": ("LIG", "#4f86e0"), "maserati": ("MAS", "#a8324a"), "brm": ("BRM", "#5d7f5f")}
 NO_TEAM = "#8b93a0"
+FIRST_CHAR = 0xF0000            # a letter that no language uses: the first badge in fonts/team_badges.woff
 LETTERS = {"de_vries": "DEV", "mick_schumacher": "MSC"}     # the others: first 3 of the last name
 
 
@@ -63,6 +66,14 @@ def team_badge(constructor_id: str) -> str:
     shield = (f'<path d="M6 7 H58 V35 C58 48 46 56 32 61 C18 56 6 48 6 35 Z" '
               f'fill="{background}"/>')
     return picture(shield, text, ink(background))
+
+
+def with_badge(team: str) -> str:
+    """The name of a team with its badge, for a select box. A select box only shows text, so the badge
+    is a letter of our own small font, in the order of TEAMS. A new team needs a new font."""
+    if team not in TEAMS:
+        return team_name(team)
+    return f"{chr(FIRST_CHAR + list(TEAMS).index(team))} {team_name(team)}"
 
 
 def badge(name: str, who: str, teams: dict[str, str] | None = None) -> str:

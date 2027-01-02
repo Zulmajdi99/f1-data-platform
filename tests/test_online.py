@@ -32,7 +32,8 @@ def test_only_what_the_page_needs_goes_online(make_tables, monkeypatch, tmp_path
     sizes = make_tables.make_tables(tmp_path / "features")
     assert sorted(sizes) == ["champions.parquet", "championship.parquet", "laps.parquet", "next_both.parquet",
                              "next_chances.parquet", "next_test.parquet", "podiums.parquet",
-                             "pre_race.parquet", "season_drivers.parquet", "season_races.parquet",
+                             "pre_race.parquet", "season_drivers.parquet",
+                             "season_qualifying.parquet", "season_races.parquet",
                              "season_results.parquet",
                              "sim_results.parquet", "sim_rules.parquet", "sim_story.parquet",
                              "surprises.parquet", "team_pace.parquet", "teammate_gaps.parquet",

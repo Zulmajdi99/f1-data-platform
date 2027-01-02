@@ -23,7 +23,7 @@ from f1platform import (
 )
 from f1platform.duels import chance_curve, compare_moves, find_pairs, learn_duels
 from f1platform.features import read_pre_race
-from f1platform.flags import flag, with_flag
+from f1platform.flags import flag, people_flag, with_flag
 from f1platform.flags import style as flags_style
 from f1platform.laps import DRY, read_laps
 from f1platform.luck import learn_luck, play, summary
@@ -180,7 +180,7 @@ def choose_seat(column, title: str, drivers: list[str], teams: list[str], who: s
         driver = st.selectbox("Driver", drivers, index=drivers.index(who),
                               format_func=driver_car.driver_name, key=f"driver_{title}_{season}")
         team = st.selectbox("Car", teams, index=teams.index(car),
-                            format_func=driver_car.team_name, key=f"car_{title}_{season}")
+                            format_func=badges.with_badge, key=f"car_{title}_{season}")
     return driver, team
 
 
@@ -447,7 +447,7 @@ def show_simulator() -> None:
     left, right = st.columns([1, 2])
     now = tables["sim_results"].query("season == @season and round == @after")
     teams = sorted(now["constructor_id"].unique(), key=driver_car.team_name)
-    team = left.selectbox("Team", teams, format_func=driver_car.team_name,
+    team = left.selectbox("Team", teams, format_func=badges.with_badge,
                           key=f"sim_team_{season}")
     words = right.select_slider("Their car is from now on", list(simulator_page.UPGRADES),
                                 value="No change", key=f"sim_upgrade_{season}")
@@ -532,7 +532,7 @@ def show_forecast() -> None:
         left, right = st.columns(2)
         driver = left.selectbox("Drivers' champion", list(drivers), format_func=drivers.get,
                                 index=list(drivers).index(top_driver), key="next_driver")
-        team = right.selectbox("Teams' champion", list(teams), format_func=teams.get,
+        team = right.selectbox("Teams' champion", list(teams), format_func=badges.with_badge,
                                index=list(teams).index(top_team), key="next_team")
         pick = forecast_page.your_pick(tables, driver, team)
         boxes = st.columns(3)
@@ -609,6 +609,31 @@ def choose_season(tables: dict, name: str, place=st) -> int:
     return place.selectbox("Season", seasons, key=f"{name}_season")
 
 
+clicks = st.components.v2.component(
+    "clicks", html='<div class="clicks"></div>', js=look.CLICKS, isolate_styles=False)
+
+
+def clickable(html: str, key: str) -> None:
+    """Show our own HTML. A click on a button in it fills in the boxes of the tab where it goes."""
+    def go() -> None:
+        what, *which = st.session_state[key].go.split(":")
+        if what == "race":
+            season, round_ = map(int, which)
+            st.session_state.update({"results_season": season, f"results_race_{season}": round_})
+        else:
+            box = "history_track" if what == "track" else f"profile_{what}"
+            st.session_state[box] = which[0]
+
+    clicks(data={"html": html}, key=key, on_go_change=go)
+
+
+def choose(label: str, options: list, first, key: str, format_func, place=st):
+    """A select box that a click can fill in too. first = the choice at the start."""
+    if key not in st.session_state:
+        st.session_state[key] = first if first in options else options[0]
+    return place.selectbox(label, options, key=key, format_func=format_func)
+
+
 def show_schedule(tables: dict) -> None:
     pages, results = seasons_page.read_diary()
     race = seasons_page.next_race()
@@ -619,8 +644,8 @@ def show_schedule(tables: dict) -> None:
         boxes[1].metric("Weekend", seasons_page.weekend(race))
         boxes[2].metric("Starts in", f"{days} days" if days > 1 else "1 day" if days == 1 else "Now!")
     with section(f"The calendar of {seasons_page.NEXT}"):
-        st.html(seasons_page.schedule_html(tables, pages, results))
-        st.caption("Red row = the next race. Our diary = the bets for Bahrain now, and from round 4 on "
+        clickable(seasons_page.schedule_html(tables, pages, results), "click_schedule")
+        st.caption("Click a Grand Prix to see the history of its track. Red row = the next race. Our diary = the bets for Bahrain now, and from round 4 on "
                    "the three drivers with the best podium chances. As of 31 December 2026: the four races "
                    "in the Middle East may still change.")
 
@@ -635,15 +660,28 @@ def show_results(tables: dict) -> None:
                               with_flag(f"{one}. {races[one]}") if one else "All races")
     if not round_:
         with section(f"All races of {season}"):
-            st.html(write_once("race_list", season))
+            clickable(write_once("race_list", season), "click_races")
+            st.caption("Click a Grand Prix to open its result.")
         return
-    event = "Grand Prix"
-    if (results[results["round"] == round_]["event"] == "sprint").any():
-        event = right.radio("Which one?", list(seasons_page.EVENTS), horizontal=True,
-                            key=f"results_event_{season}_{round_}")
+    st.button("All races", icon=":material/arrow_back:", key="results_back", on_click=lambda:
+              st.session_state.update({f"results_race_{season}": 0}))
+    sprint = (results[results["round"] == round_]["event"] == "sprint").any()
+    event = right.radio("Which one?", ["Grand Prix", *(["Sprint"] if sprint else []), "Qualifying"],
+                        horizontal=True, key=f"results_event_{season}_{round_}")
+    if event == "Qualifying":
+        with section(f"{races[round_]} {season}, qualifying"):
+            clickable(write_once("qualifying_result", season, round_), "click_qualifying")
+            if not seasons_page.has_times(tables, season, round_):
+                st.info("Our source has the places of this qualifying, but not the lap times.")
+            st.caption("Everybody drives in Q1, and the slowest cars go out after Q1 and after Q2. Behind = "
+                       "the gap to the fastest car in the last part that a driver reached. The start of "
+                       "the race can be different, because of penalties, or a sprint in 2021 and 2022."
+                       + (" This is the qualifying for the Grand Prix, not for the sprint." if sprint
+                          else ""))
+        return
     with section(f"{races[round_]} {season}" + (", the sprint" if event == "Sprint" else "")):
-        st.html(write_once("race_result", season, round_, seasons_page.EVENTS[event]))
-        st.caption("Won or lost = places between the start and the finish. Green = went forward.")
+        clickable(write_once("race_result", season, round_, seasons_page.EVENTS[event]), "click_result")
+        st.caption("Click a driver to see every season. Won or lost = places between the start and the finish. Green = went forward.")
 
 
 def ratings_of(season: int) -> dict[str, float]:
@@ -665,12 +703,14 @@ def show_standings(tables: dict) -> None:
                       key="standings_who").lower()
     ratings = ratings_of(season) if who == "drivers" else None
     with section(f"The championship of {season}"):
-        st.html(write_once("standing_html", season, who, ratings))
-        words = "Points include the sprints. Wins and podiums count only Grands Prix."
+        clickable(write_once("standing_html", season, who, ratings), "click_standings")
+        words = f"Click a {who.removesuffix('s')} to see every season. Points include the sprints. Wins and podiums count only Grands Prix."
         if ratings:
             words += (" Without the car = our own estimate from \"Driver or car?\": race pace in % "
                       "against an average driver in the same car. So you see who is high because of "
                       "the car, and who is good in a slow one. It is an estimate, not a fact.")
+        if who == "teams" and (season, "racing_point") in seasons_page.PENALTIES:
+            words += " Racing Point lost 15 points as a penalty for copied brake ducts."
         st.caption(words)
 
 
@@ -684,23 +724,27 @@ def show_profile(tables: dict, who: str) -> None:
     ids = sorted(label, key=lambda one: label[one].lower())
     with section("One driver, season by season" if who == "drivers" else
                  "One team, season by season"):
+        people = tables["season_drivers"].set_index("driver_id")["nationality"]
+
+        def shown(one: str) -> str:
+            return f"{people_flag(people[one])} {label[one]}" if who == "drivers" else badges.with_badge(one)
+
         first = {"drivers": "max_verstappen", "teams": "mercedes"}[who]
-        name = st.selectbox(who.removesuffix("s").title(), ids, format_func=label.get,
-                            index=ids.index(first) if first in ids else 0, key=f"profile_{who}")
+        name = choose(who.removesuffix("s").title(), ids, first, f"profile_{who}", shown)
         every = seasons_page.numbers(tables, who, name)
         for box, (title, key) in zip(st.columns(3), [("World titles", "titles"), ("Wins", "wins"),
                                                      ("Podiums", "podiums")], strict=True):
             box.metric(title, every[key])
         st.html(write_once("by_season", who, name))
         st.caption("The three big numbers count everything since 1950, Grands Prix only. The table starts in "
-                   f"{seasons_page.FIRST}." + (" A team that changed its name starts again at 0: "
+                   f"{tables['season_results']['season'].min()}." + (" A team that changed its name starts again at 0: "
                    "Audi was Sauber before, and RB was AlphaTauri." if who == "teams" else ""))
 
 
 def show_people(tables: dict, who: str) -> None:
     """The cards of all drivers or all teams of one season, and one profile."""
     season = choose_season(tables, who, st.columns(3)[0])
-    st.html(write_once("driver_cards" if who == "drivers" else "team_cards", season))
+    clickable(write_once("driver_cards" if who == "drivers" else "team_cards", season), f"click_{who}")
     show_profile(tables, who)
 
 
@@ -709,8 +753,7 @@ def show_track_history(tables: dict, names: dict) -> None:
     podiums = tables["podiums"]
     listed = seasons_page.track_list(podiums)
     ids = list(listed)
-    track = st.columns(2)[0].selectbox("Track", ids, format_func=listed.get, key="history_track",
-                                       index=ids.index("sepang") if "sepang" in ids else 0)
+    track = choose("Track", ids, "sepang", "history_track", listed.get, st.columns(2)[0])
     story = seasons_page.track_story(podiums, track)
     boxes = st.columns([2, 3, 5, 5])
     boxes[0].metric("Races", story["races"])
@@ -731,8 +774,8 @@ def show_track_history(tables: dict, names: dict) -> None:
         columns[2].altair_chart(tracks.draw_map(lap).properties(width=230, height=230))
     st.caption("The colour of a driver is the team of the newest win here. At most 12 names.")
     with section("Every race here"):
-        st.html(write_once("winners_html", track))
-        st.caption("Only results, back to 1950. In the 1950s two drivers could share one car, so a race "
+        clickable(write_once("winners_html", track), "click_history")
+        st.caption("Click a race since 2010 to see its result. Only results, back to 1950. In the 1950s two drivers could share one car, so a race "
                    "can have two winners. In old seasons a team counts apart for every engine, like "
                    "Lotus-Climax and Lotus-Ford.")
 

@@ -6,6 +6,7 @@ from sqlalchemy.exc import OperationalError
 from sqlalchemy.pool import StaticPool
 
 from f1platform import cli, report
+from f1platform.silver import write_silver
 from f1platform.tables import dim_circuit, dim_race, log_check, log_run, metadata
 
 NOW = pd.Timestamp("2026-12-27 12:00", tz="UTC")
@@ -78,6 +79,34 @@ def test_a_red_page_gives_the_reason():
     assert "points: 99 is too high" in html
 
 
+def old_races(**changes):
+    return pd.DataFrame([{"season": 2012, "round": 2, "race_name": "Malaysian Grand Prix",
+                          "drivers": 24.0, "qualified": 24.0, **changes}])
+
+
+@pytest.mark.parametrize(("changes", "expected"), [
+    ({}, "Everything runs and no race looks strange"),
+    ({"qualified": float("nan")}, "Everything runs. 1 race looks strange"),
+])
+def test_an_old_race_needs_results_and_qualifying(changes, expected):
+    verdict, html = report.build_page(read(("warehouse", None, "success")), {}, pd.DataFrame([RACE]),
+                                      SIZES, NOW, old_races(**changes))
+    assert verdict == expected
+    assert "2012 round 2, Malaysian Grand Prix" in html
+    assert ("no qualifying" in html) == bool(changes)
+
+
+def test_old_races_are_counted_from_the_files(tmp_path):
+    assert report.read_old_races(tmp_path).empty
+    season = {"season": 2012}
+    for name, rows in (("races", [1, 2]), ("results", [1, 1, 2]), ("qualifying", [1, 1])):
+        write_silver(pd.DataFrame({"season": 2012, "round": rows, "race_name": "Somewhere"}),
+                     "jolpica", name, season, tmp_path / "silver")
+    found = report.read_old_races(tmp_path).set_index("round")
+    assert found["drivers"].tolist() == [2, 1]
+    assert found.loc[1, "qualified"] == 2 and pd.isna(found.loc[2, "qualified"])
+
+
 def test_postgresql_is_off(monkeypatch, capsys):
     def refuse():
         raise OperationalError("SELECT 1", {}, Exception("refused"))
@@ -101,7 +130,7 @@ def test_the_whole_report_becomes_a_file(monkeypatch, tmp_path):
             race_key=1, season=2024, round=16, race_name="Italian Grand Prix", circuit_key=1,
             race_date_local=RACE["race_start_utc"].date()))
     monkeypatch.setattr(report, "race_numbers", lambda engine, season: pd.DataFrame([RACE]))
-    verdict = report.make_report(engine, tmp_path / "reports" / "health.html")
+    verdict = report.make_report(engine, tmp_path / "reports" / "health.html", tmp_path)
     assert verdict == "Everything runs and no race looks strange"
     html = (tmp_path / "reports" / "health.html").read_text(encoding="utf-8")
     assert "Italian Grand Prix" in html

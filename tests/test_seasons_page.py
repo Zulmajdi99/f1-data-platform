@@ -5,6 +5,7 @@ import pandas as pd
 import pytest
 
 from f1platform import (
+    badges,
     cli,
     diary,
     driver_car,
@@ -75,11 +76,16 @@ def make_silver(root, season=2026):
     races = pd.DataFrame({"season": season, "round": [1, 2], "circuit_id": ["sepang", "monza"],
                           "race_name": ["Malaysian Grand Prix", "Italian Grand Prix"],
                           "race_date_local": pd.to_datetime([f"{season}-04-01", f"{season}-09-06"])})
+    qualifying = pd.DataFrame({
+        "season": season, "round": 1, "driver_id": ["a", "b", "c"], "position": [1, 2, 3],
+        "constructor_id": [TEAM[one] for one in "abc"], "q1_seconds": [90.0, 91.0, None],
+        "q2_seconds": [88.0, 88.25, None], "q3_seconds": [87.0, None, None]})
     people = pd.DataFrame([{"driver_id": one, "given_name": given, "family_name": family,
                             "nationality": nationality, "date_of_birth": pd.Timestamp("2000-01-01")}
                            for one, (given, family, nationality) in
                            {**DRIVERS, "test": ("Only", "Friday", "Thai")}.items()])
-    for name, table in {"results": results, "sprint": sprint, "races": races, "drivers": people}.items():
+    for name, table in {"results": results, "sprint": sprint, "races": races, "drivers": people,
+                        "qualifying": qualifying}.items():
         write_silver(table, "jolpica", name, {"season": season}, root)
 
 
@@ -133,11 +139,48 @@ def test_the_standing_counts_the_sprint_points_but_not_the_sprint_wins(tables):
     assert "Without the car" not in seasons_page.standing_html(tables, 2026, "teams")
 
 
+def test_a_penalty_takes_points_from_the_team_only(tables, monkeypatch):
+    monkeypatch.setattr(seasons_page, "PENALTIES", {(2026, "mercedes"): 15})
+    teams = seasons_page.standing(tables, 2026, "teams").set_index("id")
+    assert teams["total"].to_dict() == {"red_bull": 26, "mercedes": 11}
+    assert teams["rank"].to_dict() == {"red_bull": 1, "mercedes": 2} and teams["behind"]["mercedes"] == 15
+    assert seasons_page.standing(tables, 2026, "drivers")["total"].max() == 26
+
+
+def test_the_old_seasons_come_from_the_history_folder(tmp_path):
+    track_history.download(FakeClient(), tmp_path / "history", until=1959)
+    make_silver(tmp_path / "history" / "silver", 2012)
+    make_silver(tmp_path / "silver")
+    tables = seasons_page.make_tables(tmp_path / "history", tmp_path / "silver")
+    assert sorted(tables["season_results"]["season"].unique()) == [2012, 2026]
+    assert len(tables["season_drivers"]) == 3                     # everybody once
+    profile = seasons_page.by_season(tables, "drivers", "a")
+    assert profile.index("2026") < profile.index("2012")
+
+
 def test_the_result_of_a_race(tables):
     shown = seasons_page.race_result(tables, 2026, 1, "grand prix")
     assert "1:23:20.000" in shown and "+2.500" in shown and "Engine" in shown
     assert '<span class="up">+1</span>' in shown and '<span class="down">-1</span>' in shown
     assert "Pit lane" in shown and 'class="soft"' in shown
+
+
+def test_qualifying_compares_inside_the_last_part(tables):
+    shown = seasons_page.qualifying_result(tables, 2026, 1)
+    assert "1:27.000" in shown and "+0.250" in shown and shown.count("No time") == 1
+    assert "+1.000" not in shown                                  # b is compared in Q2, not in Q1
+
+
+def test_a_qualifying_without_any_time_says_nothing_wrong(tables):
+    assert seasons_page.has_times(tables, 2026, 1)
+    tables["season_qualifying"][seasons_page.PARTS] = float("nan")
+    assert not seasons_page.has_times(tables, 2026, 1)
+    assert "No time" not in seasons_page.qualifying_result(tables, 2026, 1)
+
+
+def test_a_lap_time_never_has_60_seconds():
+    assert seasons_page.lap_clock(59.9999) == "1:00.000"
+    assert seasons_page.lap_clock(82.67) == "1:22.670" and seasons_page.lap_clock(None) == ""
 
 
 def test_cars_that_are_laps_behind():
@@ -159,11 +202,45 @@ def test_the_career_counts_since_1950(tables):
     assert seasons_page.numbers(tables, "teams", "mercedes")["titles"] == 2
 
 
+def test_a_third_driver_stands_at_the_end(tables):
+    extra = tables["season_results"].query("driver_id == 'b' and season == 2026").head(1)
+    tables["season_results"] = pd.concat([tables["season_results"], extra.assign(
+        driver_id="old", event="sprint", points=0.0, place=19, position=19)], ignore_index=True)
+    tables["season_drivers"] = pd.concat([tables["season_drivers"], tables["season_drivers"].query(
+        "driver_id == 'b'").assign(driver_id="old", name="Old O")], ignore_index=True)
+    cards = seasons_page.driver_cards(tables, 2026)
+    assert cards.index("Cat C") < cards.index("Also drove this season") < cards.index("Old O")
+
+
+def test_the_team_card_counts_the_races_of_the_others(tables):
+    extra = tables["season_results"].query("driver_id == 'a' and event == 'grand prix' and season == 2026")
+    more = [extra.assign(constructor_id="mercedes", driver_id="c", round=2), extra.assign(
+        constructor_id="mercedes", round=3), extra.assign(constructor_id="mercedes", driver_id="b", round=2)]
+    tables["season_results"] = pd.concat([tables["season_results"], *more], ignore_index=True)
+    assert "Also: A (1 race)" in seasons_page.team_cards(tables, 2026)
+
+
+def test_every_click_goes_somewhere(tables):
+    html = "".join([seasons_page.race_result(tables, 2026, 1, "grand prix"),
+                    seasons_page.qualifying_result(tables, 2026, 1),
+                    seasons_page.standing_html(tables, 2026, "teams"),
+                    seasons_page.winners_html(tables, "sepang"),
+                    seasons_page.schedule_html(tables, [])])
+    for where in ("drivers:a", "teams:mercedes", "race:2026:1", "track:sepang"):
+        assert (f'data-go="{where}"' in html) == (where != "track:sepang")    # not in the calendar of 2027
+    assert "race:1951" not in html                                           # we only have its podium
+
+
 def test_the_cards_and_the_profiles(tables):
-    assert seasons_page.driver_cards(tables, 2026).count('class="small') == 3
-    assert "Bob B, Cat C" in seasons_page.team_cards(tables, 2026)
+    cards = seasons_page.driver_cards(tables, 2026)
+    assert f"--team:{badges.colour('mercedes')}" in cards
+    assert cards.count('class="small') == 3 and cards.count('class="group') == 2
+    assert cards.index("Bob B") < cards.index("Cat C") and ".0<" not in cards    # place 1, not 1.0
+    teams = seasons_page.team_cards(tables, 2026)
+    assert teams.index("Bob B") < teams.index("Cat C") and 'data-go="teams:mercedes"' in teams
     assert "2026" in seasons_page.by_season(tables, "drivers", "a")
     profile = seasons_page.by_season(tables, "teams", "red_bull")
+    assert flags.people_flag("Dutch") in profile
     assert "Ann A" in profile and '<td class="right">2</td>' in profile       # second, not 2.0
 
 
@@ -244,7 +321,7 @@ def test_the_schedule_shows_the_diary_and_later_the_winner(tables):
 
 def test_a_name_cannot_break_the_table():
     assert "<b>" not in look.one("", "<b>", "<b>")
-    assert "<b>" not in look.small_card("<b>", "<i>", {}, False, "")
+    assert "<b>" not in look.small_card("<b>", "", {}, "#fff", "")
     with pytest.raises(ValueError):
         look.table(["One"], [["1", "2"]])
 
@@ -261,3 +338,10 @@ def test_the_command(monkeypatch, tmp_path, tables):
     assert cli.main(["seasons"]) == 0 and asked == [1]
     assert {name: len(one) for name, one in seasons_page.read_tables(tmp_path).items()} == {
         name: len(tables[name]) for name in seasons_page.TABLES}
+
+
+def test_only_a_race_with_a_result_can_be_clicked(tables):
+    html = seasons_page.race_list(tables, 2026)
+    done = tables["season_results"].query("season == 2026")["round"].unique()
+    assert html.count("data-go=") == len(done)
+    assert all(f'data-go="race:2026:{round_}"' in html for round_ in done)

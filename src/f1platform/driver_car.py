@@ -32,7 +32,8 @@ from f1platform.teammates import SEASONS, load_duels
 FOLDER = settings.data_dir / "features"
 KINDS = ["Qualifying", "Race"]
 BLUE = "#3d9bff"
-TEAMS = {"rb": "RB", "mclaren": "McLaren", "alphatauri": "AlphaTauri"}      # the others: Title Case
+TEAMS = {"rb": "RB", "mclaren": "McLaren", "alphatauri": "AlphaTauri", "hrt": "HRT",
+         "bmw_sauber": "BMW Sauber", "lotus_f1": "Lotus F1"}      # the others: Title Case
 
 # ---------- The two small tables ----------
 

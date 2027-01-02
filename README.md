@@ -75,7 +75,7 @@ Telemetry stays in Parquet, because it is too large to be worth copying.
 `log_run` has one row per command and `log_check` has one row per check. The logbook only watches:
 if PostgreSQL is off, the download still works.
 
-![The health report: every race of 2021-2026 as a green or yellow square](docs/health_report.png)
+![The health report: every race since 2010 as a green or yellow square](docs/health_report.png)
 
 ## Machine learning
 
@@ -205,8 +205,8 @@ is 2027.
 
 ### Results and history
 
-A quieter part of the page, with facts and no predictions: the calendar of 2027, results and standings
-since 2021, drivers, teams, all podiums and champions since 1950, and who won most on every track. Two
+A quieter part of the page, with facts and no predictions: the calendar of 2027, results, qualifying and
+standings since 2010, drivers, teams, all podiums and champions since 1950, and who won most on every track. Two
 things are our own: the standings show how fast a driver is without the car, and the calendar shows what
 the diary says.
 
@@ -226,7 +226,7 @@ the diary says.
 | Source | Data | Seasons |
 |---|---|---|
 | [Jolpica-F1](https://github.com/jolpica/jolpica-f1) | Results, qualifying, sprints, schedule, drivers, teams, circuits | 2021-2026 |
-| Jolpica-F1 (old seasons) | Results and sprints, only to test the simulator and the forecast | 2010-2020 |
+| Jolpica-F1 (old seasons) | Results and sprints, for the results pages and to test the simulator and the forecast | 2010-2020 |
 | Jolpica-F1 (history) | Every podium and every world champion | 1950-2026 |
 | Jolpica-F1 (filled gaps) | Laps and pit stops that OpenF1 does not have | 7 races of 2023 and 2025 |
 | [OpenF1](https://openf1.org) | Laps, tyre stints, pit stops, weather, race control, results | 2023-2026 |
@@ -308,7 +308,8 @@ python -m f1platform report
 ```
 
 This writes `data/reports/health.html`. The page shows what failed and is not repaired yet, every
-race as a green or yellow square, the size of the warehouse and the newest runs.
+race as a green or yellow square, the older seasons that have only results (2010 to 2020), the size
+of the warehouse and the newest runs.
 
 ### The pit wall page
 
@@ -327,7 +328,7 @@ python -m streamlit run app/pit_wall_page.py
 ```
 
 `history` downloads the seasons 2010 to 2020 and takes about 8 minutes, because of the limit of the
-free API. `forecast` needs it. `seasons` asks for every champion once, which can take 10 minutes the
+free API. `forecast` and `seasons` need it. `seasons` asks for every champion once, which can take 10 minutes the
 first time. The badges and the flag behind the title are drawn by code: there are
 no official logos or photos.
 
@@ -460,6 +461,7 @@ are changed and combined from them and have the same licence: non-commercial use
 
 The round flags are made from [circle-flags](https://github.com/HatScripts/circle-flags) by HatScripts
 (MIT licence, in `src/f1platform/fonts`).
+The team badges are our own drawings, with letters from Liberation Sans (SIL Open Font License).
 
 This is a personal learning project. This website is unofficial and is not associated in any way with
 the Formula 1 companies. F1, FORMULA ONE, FORMULA 1, FIA FORMULA ONE WORLD CHAMPIONSHIP, GRAND PRIX and

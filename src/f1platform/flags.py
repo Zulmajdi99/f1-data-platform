@@ -10,6 +10,7 @@ from functools import cache
 from pathlib import Path
 
 FONT = Path(__file__).parent / "fonts" / "round_flags.woff2"
+BADGES = FONT.with_name("team_badges.woff")          # the team badges, see badges.with_badge
 
 # The name of a race -> its country. A country that we do not know gets no flag.
 COUNTRIES = {
@@ -19,7 +20,10 @@ COUNTRIES = {
     "French": "FR", "Hungarian": "HU", "Italian": "IT", "Japanese": "JP", "Las Vegas": "US",
     "Mexico City": "MX", "Miami": "US", "Monaco": "MC", "Portuguese": "PT", "Qatar": "QA",
     "Russian": "RU", "Saudi Arabian": "SA", "Singapore": "SG", "Spanish": "ES", "Styrian": "AT",
-    "São Paulo": "BR", "Turkish": "TR", "United States": "US"}
+    "São Paulo": "BR", "Turkish": "TR", "United States": "US",
+    # from 2010 to 2020. The European Grand Prix moved around, so it gets the flag of Europe
+    "70th Anniversary": "GB", "Eifel": "DE", "European": "EU", "German": "DE", "Indian": "IN",
+    "Korean": "KR", "Malaysian": "MY", "Mexican": "MX", "Sakhir": "BH", "Tuscan": "IT"}
 
 # The country of a track, in the words of Jolpica
 PLACES = {
@@ -72,13 +76,15 @@ def with_flag(text: str) -> str:
 
 @cache
 def style() -> str:
-    """The font for the page. It only has flags, so all other letters keep their own font."""
-    font = base64.b64encode(FONT.read_bytes()).decode()
+    """The fonts for the page: flags and team badges. All other letters keep their own font."""
+    font, badges = (base64.b64encode(path.read_bytes()).decode() for path in (FONT, BADGES))
     return f"""<style>
 @font-face {{ font-family: 'Round Flags'; src: url(data:font/woff2;base64,{font}) format('woff2');
              unicode-range: U+1F1E6-1F1FF; }}
+@font-face {{ font-family: 'Team Badges'; src: url(data:font/woff;base64,{badges}) format('woff');
+             unicode-range: U+F0000-F00FF; }}
 .stApp [data-testid="stSelectbox"] *, [data-testid="stSelectboxVirtualDropdown"] *, .flag {{
-    font-family: 'Round Flags', 'Source Sans', sans-serif; }}
+    font-family: 'Round Flags', 'Team Badges', 'Source Sans', sans-serif; }}
 .track {{ font-family: 'Chakra Petch', sans-serif; font-weight: 600; font-size: 2rem; }}
 .track .flag {{ margin-right: .3rem; }}
 </style>"""

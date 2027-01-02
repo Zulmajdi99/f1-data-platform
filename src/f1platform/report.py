@@ -9,6 +9,7 @@ import pandas as pd
 from sqlalchemy import Engine, func, select
 
 from f1platform.settings import settings
+from f1platform.silver import read_silver
 from f1platform.strange import find_strange, race_numbers
 from f1platform.tables import (
     dim_race,
@@ -20,6 +21,7 @@ from f1platform.tables import (
 )
 
 REPORT_PATH = settings.data_dir / "reports" / "health.html"
+OLD_ROOT = settings.data_dir / "history"  # 2010-2020, the same folder as history.HISTORY
 FIRST_SEASON = 2021                      # older seasons in the logbook were only practice
 CUT_OFF_AFTER = pd.Timedelta(hours=2)    # still "running" after this? Then it was cut off
 NEWEST_RUNS = 15                         # how many runs the page shows
@@ -65,6 +67,22 @@ def read_sizes(engine: Engine) -> pd.DataFrame:
     return pd.DataFrame(sizes).fillna(0).astype(int).sort_index()
 
 
+def read_old_races(root: Path = OLD_ROOT) -> pd.DataFrame:
+    """One row per race of 2010-2020: how many drivers have a result, and a place in qualifying.
+
+    These seasons are files in data/history and not in the warehouse, because they have no laps."""
+    seasons = []
+    for shelf in sorted((root / "silver").glob("jolpica/races/season=*")):
+        season = {"season": int(shelf.name.split("=")[1])}
+        races = read_silver("jolpica", "races", season, root / "silver")[
+            ["season", "round", "race_name"]]
+        for column, name in (("drivers", "results"), ("qualified", "qualifying")):
+            rows = read_silver("jolpica", name, season, root / "silver").groupby("round").size()
+            races[column] = races["round"].map(rows)
+        seasons.append(races)
+    return pd.concat(seasons, ignore_index=True) if seasons else pd.DataFrame()
+
+
 # ---------- Think ----------
 
 def open_problems(runs: pd.DataFrame, now: pd.Timestamp) -> pd.DataFrame:
@@ -96,6 +114,17 @@ def yellow_cards(races: pd.DataFrame, now: pd.Timestamp) -> dict[tuple[int, int]
                 place, what = sentence.split(": ", 1)
                 cards.setdefault((season, int(place.split()[1])), []).append(
                     f"{what} (rule: {rule})")
+    return cards
+
+
+def old_yellow_cards(old: pd.DataFrame) -> dict[tuple[int, int], list[str]]:
+    """{(season, round): what is missing}. An old race needs its results and its qualifying."""
+    cards: dict[tuple[int, int], list[str]] = {}
+    for race in old.to_dict("records"):
+        missing = [name for name, column in (("results", "drivers"), ("qualifying", "qualified"))
+                   if pd.isna(race[column])]
+        if missing:
+            cards[race["season"], race["round"]] = [f"no {' and no '.join(missing)}"]
     return cards
 
 
@@ -155,11 +184,24 @@ def run_row(run: dict) -> list[str]:
             "" if pd.isna(seconds) else f"{seconds:.0f} s"]
 
 
-def build_page(runs: pd.DataFrame, failed_checks: dict, races: pd.DataFrame,
-               sizes: pd.DataFrame, now: pd.Timestamp) -> tuple[str, str]:
+def old_part(old: pd.DataFrame, cards: dict) -> str:
+    """The seasons with only results: a square per race, and how much there is."""
+    if old.empty:
+        return ('<p class="quiet">Not downloaded yet. Run: python -m f1platform history</p>')
+    first, last = old["season"].min(), old["season"].max()
+    return (f'<p class="quiet">{first} to {last}, from Jolpica, in data/history. They have no laps '
+            f'and no tyres, so they are not in the warehouse. {len(old)} races, '
+            f'{old["drivers"].sum():,.0f} results and {old["qualified"].sum():,.0f} places in '
+            f'qualifying.</p>{race_wall(old, cards)}')
+
+
+def build_page(runs: pd.DataFrame, failed_checks: dict, races: pd.DataFrame, sizes: pd.DataFrame,
+               now: pd.Timestamp, old: pd.DataFrame | None = None) -> tuple[str, str]:
     """Returns the verdict in one sentence, and the whole page."""
     problems = open_problems(runs, now)
-    cards = yellow_cards(races, now)
+    old = pd.DataFrame() if old is None else old
+    old_cards = old_yellow_cards(old)
+    cards = yellow_cards(races, now) | old_cards
     if len(problems):
         color, verdict = "red", f"{len(problems)} failed and not repaired yet"
     elif cards:
@@ -169,7 +211,7 @@ def build_page(runs: pd.DataFrame, failed_checks: dict, races: pd.DataFrame,
 
     loads = runs[(runs["command"] == "warehouse") & (runs["status"] == "success")]
     last_load = when(loads["finished_at"].max())
-    names = {(race["season"], race["round"]): race["race_name"] for race in races.to_dict("records")}
+    names = {(race["season"], race["round"]): race["race_name"] for race in races.to_dict("records") + old.to_dict("records")}
 
     red_rows = [[str(run["run_key"]), escape(run["command"]),
                  "all" if pd.isna(run["season"]) else str(run["season"]), when(run["started_at"]),
@@ -189,7 +231,8 @@ def build_page(runs: pd.DataFrame, failed_checks: dict, races: pd.DataFrame,
     tiles = "".join(f'<div class="tile"><small>{name}</small><b>{value}</b></div>' for name, value in (
         ("Failed, not repaired", len(problems)),
         ("Races that look strange", len(cards)),
-        ("Races with data", int(races["drivers"].notna().sum())),
+        ("Races with laps", int(races["drivers"].notna().sum())),
+        ("Older races, only results", int(old["drivers"].notna().sum()) if len(old) else 0),
         ("Warehouse last loaded", last_load)))
 
     page = f"""<!DOCTYPE html>
@@ -210,10 +253,13 @@ def build_page(runs: pd.DataFrame, failed_checks: dict, races: pd.DataFrame,
 {table(["Run", "Command", "Season", "Started", "Reason"], red_rows) if red_rows
  else '<p class="quiet">None.</p>'}
 
-<h2>Every race</h2>
+<h2>Seasons with laps</h2>
 <p class="quiet">{badge("green", "looks normal")} &nbsp; {badge("yellow", "look at it")} &nbsp;
 {badge("none", "no data yet")} &nbsp; Point at a square to see the race.</p>
 {race_wall(races, cards)}
+
+<h2>Older seasons: only results</h2>
+{old_part(old, old_cards)}
 
 <h2>Yellow cards: strange, but maybe right</h2>
 {table(["Season", "Round", "Race", "What is strange"], yellow_rows) if yellow_rows
@@ -249,7 +295,7 @@ h2 { font-size: 17px; margin: 36px 0 8px; }
 .red { --card: #dc3c3d; --on: #fff; }
 .none { --card: var(--none); --on: var(--quiet); }
 .sign, .race { background: var(--card); color: var(--on); }
-.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px;
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(165px, 1fr)); gap: 12px;
          margin-top: 20px; }
 .tile { border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; }
 .tile small, .tile b { display: block; }
@@ -270,7 +316,7 @@ td { font-variant-numeric: tabular-nums; }
 """
 
 
-def make_report(engine: Engine, path: Path = REPORT_PATH) -> str:
+def make_report(engine: Engine, path: Path = REPORT_PATH, old_root: Path = OLD_ROOT) -> str:
     """Read everything, write the page, and return the verdict."""
     now = pd.Timestamp.now(tz="UTC")
     runs = read_runs(engine)
@@ -282,7 +328,7 @@ def make_report(engine: Engine, path: Path = REPORT_PATH) -> str:
         raise EmptyWarehouseError("The warehouse is empty")
     races = pd.concat([race_numbers(engine, season) for season in seasons], ignore_index=True)
     failed_checks = read_failed_checks(engine, open_problems(runs, now)["run_key"].tolist())
-    verdict, page = build_page(runs, failed_checks, races, sizes, now)
+    verdict, page = build_page(runs, failed_checks, races, sizes, now, read_old_races(old_root))
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(page, encoding="utf-8")
     return verdict

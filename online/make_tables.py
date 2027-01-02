@@ -14,7 +14,7 @@ from f1platform.tracks import TRACK_LAPS_PATH
 WITH_2026 = ["teammate_gaps", "team_pace", "championship", "surprises",
              "sim_results", "sim_rules", "sim_story",
              "next_chances", "next_both", "next_test",
-             "season_races", "season_results", "season_drivers", "podiums", "champions"]
+             "season_races", "season_results", "season_qualifying", "season_drivers", "podiums", "champions"]
 TABLES = Path(__file__).resolve().parent / "tables" / "features"
 
 

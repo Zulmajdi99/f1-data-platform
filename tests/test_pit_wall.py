@@ -397,8 +397,13 @@ def test_the_results_and_history_tabs(page, tmp_path):
     assert not page.exception
     assert page.selectbox(key="history_track").options[0].endswith("Sepang, Malaysia")
     page.selectbox(key="results_race_2026").set_value(1).run()
+    page.button(key="results_back").click().run()
+    assert page.selectbox(key="results_race_2026").value == 0
+    page.selectbox(key="results_race_2026").set_value(1).run()
     page.radio(key="results_event_2026_1").set_value("Sprint").run()
+    assert any("the sprint" in box.value for box in page.subheader)
+    page.radio(key="results_event_2026_1").set_value("Qualifying").run()
     page.radio(key="standings_who").set_value("Teams").run()
     page.selectbox(key="profile_drivers").set_value("a").run()
     assert not page.exception
-    assert any("the sprint" in box.value for box in page.subheader)
+    assert any("qualifying" in box.value for box in page.subheader)

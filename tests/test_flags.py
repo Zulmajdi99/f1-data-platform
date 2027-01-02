@@ -4,7 +4,7 @@ from pathlib import Path
 import pandas as pd
 import pytest
 
-from f1platform import flags
+from f1platform import badges, flags
 
 TABLES = Path(__file__).resolve().parents[1] / "online" / "tables" / "features"
 ITALY, MALAYSIA = "\U0001F1EE\U0001F1F9", "\U0001F1F2\U0001F1FE"
@@ -31,3 +31,11 @@ def test_every_race_of_the_page_has_a_flag():
 
 def test_the_font_is_in_the_style():
     assert "data:font/woff2;base64," in flags.style()
+
+
+def test_every_team_has_its_own_badge_in_the_font():
+    ttlib = pytest.importorskip("fontTools.ttLib")
+    found = ttlib.TTFont(flags.BADGES).getBestCmap()
+    assert list(found.values()) == list(badges.TEAMS)     # a new team? Make the font again
+    assert badges.with_badge("ferrari").endswith(" Ferrari") and len(badges.with_badge("ferrari")) == 9
+    assert badges.with_badge("nobody") == badges.team_name("nobody")
