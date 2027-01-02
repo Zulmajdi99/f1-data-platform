@@ -107,6 +107,14 @@ def test_old_races_are_counted_from_the_files(tmp_path):
     assert found.loc[1, "qualified"] == 2 and pd.isna(found.loc[2, "qualified"])
 
 
+def test_a_missing_qualifying_is_normal_before_2003(tmp_path):
+    for name in ("races", "results"):
+        write_silver(pd.DataFrame({"season": [1957], "round": [1], "race_name": "Somewhere"}),
+                     "jolpica", name, {"season": 1957}, tmp_path / "silver")
+    found = report.read_old_races(tmp_path)
+    assert found["qualified"].tolist() == [0] and report.old_yellow_cards(found) == {}
+
+
 def test_postgresql_is_off(monkeypatch, capsys):
     def refuse():
         raise OperationalError("SELECT 1", {}, Exception("refused"))

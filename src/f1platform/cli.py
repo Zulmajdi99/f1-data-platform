@@ -133,7 +133,7 @@ def build_parser() -> argparse.ArgumentParser:
     subparsers.add_parser("features", help="Build the tables that the machine learning models learn from")
     subparsers.add_parser("tracks", help="Download one fast lap per track, for the track families")
     subparsers.add_parser("drivers", help="Build the small tables for the 'Driver or car?' tab")
-    subparsers.add_parser("history", help="Get the results of the old seasons, 2010 to 2020")
+    subparsers.add_parser("history", help="Get the results of the old seasons, 1950 to 2020")
     subparsers.add_parser("seasons", help="Get all podiums and champions since 1950, and build the "
                                           "tables for 'Results & history'")
     subparsers.add_parser("simulator", help="Build the small tables for the 'Simulator' tab")
@@ -533,15 +533,15 @@ def run_drivers(args: argparse.Namespace) -> int:
 
 
 def run_history(args: argparse.Namespace) -> int:
-    """Old seasons for the honest test of the simulator. Seasons that are there are skipped."""
-    from f1platform import history
-    new = history.download()
+    """Old seasons for the results pages and for our tests. Seasons that are there are skipped."""
+    from f1platform import first_seasons, history
+    new = first_seasons.download() + history.download()
     print(f"\nDone: {len(new)} new seasons in {history.HISTORY}")
     return 0
 
 
 def run_seasons(args: argparse.Namespace) -> int:
-    """Podiums and champions since 1950 from Jolpica, together with our own results since 2021."""
+    """Podiums and champions since 1950 from Jolpica, together with our own results since 1950."""
     from f1platform import seasons_page, track_history
 
     track_history.download()

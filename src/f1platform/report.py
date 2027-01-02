@@ -9,7 +9,7 @@ import pandas as pd
 from sqlalchemy import Engine, func, select
 
 from f1platform.settings import settings
-from f1platform.silver import read_silver
+from f1platform.silver import read_silver, silver_path
 from f1platform.strange import find_strange, race_numbers
 from f1platform.tables import (
     dim_race,
@@ -21,7 +21,8 @@ from f1platform.tables import (
 )
 
 REPORT_PATH = settings.data_dir / "reports" / "health.html"
-OLD_ROOT = settings.data_dir / "history"  # 2010-2020, the same folder as history.HISTORY
+OLD_ROOT = settings.data_dir / "history"  # 1950-2020, the same folder as history.HISTORY
+FULL_QUALIFYING = 2003                   # before this, Jolpica misses many (or all) qualifyings
 FIRST_SEASON = 2021                      # older seasons in the logbook were only practice
 CUT_OFF_AFTER = pd.Timedelta(hours=2)    # still "running" after this? Then it was cut off
 NEWEST_RUNS = 15                         # how many runs the page shows
@@ -68,7 +69,8 @@ def read_sizes(engine: Engine) -> pd.DataFrame:
 
 
 def read_old_races(root: Path = OLD_ROOT) -> pd.DataFrame:
-    """One row per race of 2010-2020: how many drivers have a result, and a place in qualifying.
+    """One row per race of 1950-2020: how many drivers have a result, and a place in qualifying.
+    Jolpica misses many qualifyings before 2003. We know that, so there it is 0 and not strange.
 
     These seasons are files in data/history and not in the warehouse, because they have no laps."""
     seasons = []
@@ -77,8 +79,12 @@ def read_old_races(root: Path = OLD_ROOT) -> pd.DataFrame:
         races = read_silver("jolpica", "races", season, root / "silver")[
             ["season", "round", "race_name"]]
         for column, name in (("drivers", "results"), ("qualified", "qualifying")):
-            rows = read_silver("jolpica", name, season, root / "silver").groupby("round").size()
-            races[column] = races["round"].map(rows)
+            there = silver_path("jolpica", name, season, root / "silver").exists()
+            rows = (read_silver("jolpica", name, season, root / "silver").groupby("round").size()
+                    if there else {})
+            races[column] = races["round"].map(rows).astype("float64")
+        if season["season"] < FULL_QUALIFYING:
+            races["qualified"] = races["qualified"].fillna(0)
         seasons.append(races)
     return pd.concat(seasons, ignore_index=True) if seasons else pd.DataFrame()
 
@@ -192,7 +198,7 @@ def old_part(old: pd.DataFrame, cards: dict) -> str:
     return (f'<p class="quiet">{first} to {last}, from Jolpica, in data/history. They have no laps '
             f'and no tyres, so they are not in the warehouse. {len(old)} races, '
             f'{old["drivers"].sum():,.0f} results and {old["qualified"].sum():,.0f} places in '
-            f'qualifying.</p>{race_wall(old, cards)}')
+            f'qualifying (Jolpica has all of those since {FULL_QUALIFYING}).</p>{race_wall(old, cards)}')
 
 
 def build_page(runs: pd.DataFrame, failed_checks: dict, races: pd.DataFrame, sizes: pd.DataFrame,

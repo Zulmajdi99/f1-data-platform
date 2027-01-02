@@ -25,7 +25,20 @@ TEAMS = {
     "hrt": ("HRT", "#b9a98a"), "virgin": ("VIR", "#c43c46"), "marussia": ("MAR", "#d0553c"),
     "manor": ("MAN", "#4b7fd1"), "caterham": ("CAT", "#2f9a55"), "lotus_racing": ("LOT", "#4c8f4a"),
     "honda": ("HON", "#d9dde3"), "brabham": ("BRB", "#5f9e86"), "tyrrell": ("TYR", "#4a63b8"),
-    "ligier": ("LIG", "#4f86e0"), "maserati": ("MAS", "#a8324a"), "brm": ("BRM", "#5d7f5f")}
+    "ligier": ("LIG", "#4f86e0"), "maserati": ("MAS", "#a8324a"), "brm": ("BRM", "#5d7f5f"),
+    # teams of 1950 to 2009. A team with the engine in its name gets the badge of the first part
+    "lotus": ("LOT", "#3d8a58"), "cooper": ("COO", "#3f7f5e"), "vanwall": ("VAN", "#2f6b4f"),
+    "minardi": ("MIN", "#c9ccd2"), "arrows": ("ARR", "#f08a2c"), "march": ("MCH", "#e2603f"),
+    "surtees": ("SUR", "#5f8fd6"), "larrousse": ("LAR", "#4f6fd0"), "bar": ("BAR", "#d8d2c4"),
+    "shadow": ("SHA", "#6f7480"), "footwork": ("FOO", "#dfe3e8"), "osella": ("OSE", "#5a78c8"),
+    "jaguar": ("JAG", "#1f7a55"), "prost": ("PRO", "#3a5fd0"), "lola": ("LOL", "#c94f5d"),
+    "dallara": ("DAL", "#d23b3b"), "ats": ("ATS", "#d9b43a"), "fittipaldi": ("FIT", "#e6c62e"),
+    "ensign": ("ENS", "#b9483f"), "gordini": ("GOR", "#4d84d8"), "stewart": ("STE", "#e8ebf0"),
+    "toleman": ("TOL", "#7a9be0"), "zakspeed": ("ZAK", "#d4483a"), "lago": ("TAL", "#6fa0e0"),
+    "porsche": ("POR", "#c3c7ce"), "hesketh": ("HES", "#eceff3"), "wolf": ("WOL", "#b99a4a"),
+    "matra": ("MAT", "#3f74d6"), "kurtis_kraft": ("KUR", "#b87a4a"), "eagle": ("EAG", "#3c63a8"),
+    "leyton": ("LEY", "#58c9c0"), "penske": ("PEN", "#d65a4f"), "super_aguri": ("AGU", "#d94a4a"),
+    "spyker": ("SPY", "#f07a2a"), "spyker_mf1": ("SPY", "#f07a2a"), "mf1": ("MF1", "#b8bcc4")}
 NO_TEAM = "#8b93a0"
 FIRST_CHAR = 0xF0000            # a letter that no language uses: the first badge in fonts/team_badges.woff
 LETTERS = {"de_vries": "DEV", "mick_schumacher": "MSC"}     # the others: first 3 of the last name
@@ -35,8 +48,14 @@ def letters(driver_id: str) -> str:
     return LETTERS.get(driver_id, driver_id.split("_")[-1][:3].upper())
 
 
+def known(team: str | None) -> str:
+    """The id that has a badge: "cooper-climax" (chassis-engine) uses the badge of "cooper"."""
+    team = team or ""
+    return team if team in TEAMS else team.split("-")[0]
+
+
 def colour(team: str | None) -> str:
-    return TEAMS.get(team, ("", NO_TEAM))[1]
+    return TEAMS.get(known(team), ("", NO_TEAM))[1]
 
 
 def ink(background: str) -> str:
@@ -62,7 +81,7 @@ def driver_badge(driver_id: str, team: str | None = None) -> str:
 
 def team_badge(constructor_id: str) -> str:
     """A shield in the colour of the team."""
-    text, background = TEAMS.get(constructor_id, (constructor_id[:3].upper(), NO_TEAM))
+    text, background = TEAMS.get(known(constructor_id), (constructor_id[:3].upper(), NO_TEAM))
     shield = (f'<path d="M6 7 H58 V35 C58 48 46 56 32 61 C18 56 6 48 6 35 Z" '
               f'fill="{background}"/>')
     return picture(shield, text, ink(background))
@@ -71,9 +90,9 @@ def team_badge(constructor_id: str) -> str:
 def with_badge(team: str) -> str:
     """The name of a team with its badge, for a select box. A select box only shows text, so the badge
     is a letter of our own small font, in the order of TEAMS. A new team needs a new font."""
-    if team not in TEAMS:
+    if known(team) not in TEAMS:
         return team_name(team)
-    return f"{chr(FIRST_CHAR + list(TEAMS).index(team))} {team_name(team)}"
+    return f"{chr(FIRST_CHAR + list(TEAMS).index(known(team)))} {team_name(team)}"
 
 
 def badge(name: str, who: str, teams: dict[str, str] | None = None) -> str:

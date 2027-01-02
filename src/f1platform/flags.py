@@ -23,7 +23,12 @@ COUNTRIES = {
     "São Paulo": "BR", "Turkish": "TR", "United States": "US",
     # from 2010 to 2020. The European Grand Prix moved around, so it gets the flag of Europe
     "70th Anniversary": "GB", "Eifel": "DE", "European": "EU", "German": "DE", "Indian": "IN",
-    "Korean": "KR", "Malaysian": "MY", "Mexican": "MX", "Sakhir": "BH", "Tuscan": "IT"}
+    "Korean": "KR", "Malaysian": "MY", "Mexican": "MX", "Sakhir": "BH", "Tuscan": "IT",
+    # from 1950 to 2009. Some races had the name of another country: here the place of the track counts
+    "Argentine": "AR", "Caesars Palace": "US", "Dallas": "US", "Detroit": "US",
+    "Indianapolis 500": "US", "Luxembourg": "DE", "Moroccan": "MA", "Pacific": "JP", "Pescara": "IT",
+    "San Marino": "IT", "South African": "ZA", "Swedish": "SE", "Swiss": "CH",
+    "United States Grand Prix West": "US"}
 
 # The country of a track, in the words of Jolpica
 PLACES = {
@@ -39,7 +44,7 @@ PLACES = {
 PEOPLE = {
     "American": "US", "Argentine": "AR", "Australian": "AU", "Austrian": "AT", "Belgian": "BE",
     "Brazilian": "BR", "British": "GB", "Canadian": "CA", "Chilean": "CL", "Chinese": "CN",
-    "Colombian": "CO", "Czech": "CZ", "Danish": "DK", "Dutch": "NL", "Finnish": "FI",
+    "Colombian": "CO", "Czech": "CZ", "Danish": "DK", "Dutch": "NL", "East German": "DE", "Finnish": "FI",
     "French": "FR", "German": "DE", "Hungarian": "HU", "Indian": "IN", "Indonesian": "ID",
     "Irish": "IE", "Italian": "IT", "Japanese": "JP", "Liechtensteiner": "LI", "Malaysian": "MY",
     "Mexican": "MX", "Monegasque": "MC", "New Zealander": "NZ", "Polish": "PL", "Portuguese": "PT",

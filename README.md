@@ -216,12 +216,23 @@ The same models, learning from 2010 on instead of 2021 on. The rules were fixed 
 So the models still learn from 2021 on. More data is not always better: before 2021 there were more
 cars and more breakdowns, and drivers change over the years.
 
+The seasons 1950 to 2009 are only on the results pages. We did not test them in a model, but there are
+good reasons to leave them out: in 1984 only 41 of 100 cars were classified at the finish (83 in 2009),
+there are no lap times or tyres, and qualifying is only complete since 2003.
+
 ### Results and history
 
 A quieter part of the page, with facts and no predictions: the calendar of 2027, results, qualifying and
-standings since 2010, drivers, teams, all podiums and champions since 1950, and who won most on every track. Two
+standings since 1950, drivers, teams, champions, and who won most on every track. Two
 things are our own: the standings show how fast a driver is without the car, and the calendar shows what
 the diary says.
+
+Old seasons had other rules. Until 1957 two drivers could share one car and its points, and in many
+seasons only the best results counted: in 1988 Prost won 105 points and Senna 94, but 87 and 90 counted,
+so Senna was champion. So the standings before 2010 are the official ones, with all won points next to
+them. We checked 1950 to 2009 against the official lists: all podiums and all wins are equal.
+
+![The championship of 1988: fewer points counted than were won](docs/standings_1988.png)
 
 ![The history of Sepang: every winner since 1999](docs/track_history.png)
 
@@ -240,6 +251,7 @@ the diary says.
 |---|---|---|
 | [Jolpica-F1](https://github.com/jolpica/jolpica-f1) | Results, qualifying, sprints, schedule, drivers, teams, circuits | 2021-2026 |
 | Jolpica-F1 (old seasons) | Results and sprints, for the results pages and to test the simulator and the forecast | 2010-2020 |
+| Jolpica-F1 (first seasons) | Results and official standings, only for the results pages. Qualifying since 1994, complete since 2003 | 1950-2009 |
 | Jolpica-F1 (history) | Every podium and every world champion | 1950-2026 |
 | Jolpica-F1 (filled gaps) | Laps and pit stops that OpenF1 does not have | 7 races of 2023 and 2025 |
 | [OpenF1](https://openf1.org) | Laps, tyre stints, pit stops, weather, race control, results | 2023-2026 |
@@ -321,7 +333,7 @@ python -m f1platform report
 ```
 
 This writes `data/reports/health.html`. The page shows what failed and is not repaired yet, every
-race as a green or yellow square, the older seasons that have only results (2010 to 2020), the size
+race as a green or yellow square, the older seasons that have only results (1950 to 2020), the size
 of the warehouse and the newest runs.
 
 ### The pit wall page
@@ -340,8 +352,8 @@ python -m f1platform seasons
 python -m streamlit run app/pit_wall_page.py
 ```
 
-`history` downloads the seasons 2010 to 2020 and takes about 8 minutes, because of the limit of the
-free API. `forecast` and `seasons` need it. `seasons` asks for every champion once, which can take 10 minutes the
+`history` downloads the seasons 1950 to 2020 and takes about 30 minutes, because of the limit of the
+free API. You can stop it and start it again: it skips what is there. `forecast` and `seasons` need it. `seasons` asks for every champion once, which can take 10 minutes the
 first time. The badges and the flag behind the title are drawn by code: there are
 no official logos or photos.
 
@@ -420,7 +432,7 @@ python -m pytest
 ruff check .
 ```
 
-More than 600 tests. They never use the internet and never send an email. GitHub Actions runs them
+More than 700 tests. They never use the internet and never send an email. GitHub Actions runs them
 on every push. There it also starts a PostgreSQL server for the warehouse tests, and it builds the
 Airflow image to test the DAGs. Both are skipped on a laptop.
 

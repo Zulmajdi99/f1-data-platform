@@ -4,8 +4,11 @@ The command
 
     python -m f1platform seasons
 
-downloads the podiums and the champions (track_history.py), adds our own results since 2010, and
-saves six small tables. The page only reads those.
+downloads the podiums and the champions (track_history.py), adds our own results since 1950, and
+saves seven small tables. The page only reads those.
+
+The standings: since 2010 we count the points ourselves. Before that, only the best results of a
+driver counted, with other rules almost every season, so there we show the official list.
 """
 from datetime import date, timedelta
 from html import escape
@@ -16,17 +19,19 @@ import pandas as pd
 
 from f1platform import badges, diary, look, track_history
 from f1platform.driver_car import FOLDER, team_name
+from f1platform.first_seasons import FIRST_TEAM_TITLE, STANDING_COLUMNS
 from f1platform.flags import flag, people_flag, place_flag
 from f1platform.forecast_page import TEAM_OF
 from f1platform.history import HISTORY
 from f1platform.pit_wall import TRACKS, track_name
 from f1platform.season_forecast import NEXT, SPRINTS
-from f1platform.silver import SILVER_ROOT, read_silver
+from f1platform.silver import SILVER_ROOT, read_silver, silver_path
 from f1platform.title_fight import WHO, season_table
 
 RESULT_COLUMNS = ["season", "round", "event", "driver_id", "constructor_id", "car_number", "grid",
                   "position", "place", "position_text", "status", "laps", "race_time_ms", "points"]
-TABLES = ["season_races", "season_results", "season_qualifying", "season_drivers", "podiums", "champions"]
+TABLES = ["season_races", "season_results", "season_qualifying", "season_drivers", "season_standings",
+          "podiums", "champions"]
 EVENTS = {"Grand Prix": "grand prix", "Sprint": "sprint"}
 PARTS = ["q1_seconds", "q2_seconds", "q3_seconds"]
 NO_PLACE = {"R": "Out", "W": "No start", "D": "Disqualified", "E": "Excluded", "F": "Not qualified",
@@ -35,6 +40,10 @@ NO_PLACE = {"R": "Out", "W": "No start", "D": "Disqualified", "E": "Excluded", "
 # Points that the judges took away from a team, but not from its drivers. We compared all standings
 # from 2010 to 2026 with the official ones, and this is the only difference.
 PENALTIES = {(2020, "racing_point"): 15}         # brake ducts copied from Mercedes
+OWN_COUNT = 2010                        # from this season on we count the points ourselves
+THREE_PARTS, ADDED_UP = 2006, 2005      # Q1, Q2 and Q3 since 2006; two laps added up in 2005
+NOT_STARTED = ["W", "F"]                # did not start, or was too slow in qualifying
+OUT_OF_THE_LIST = {"D": "Disqualified", "E": "Excluded"}
 
 # The calendar of 2027 (formula1.com, checked on 31 December 2026): race, track, and the Sunday.
 # Las Vegas races on a Saturday. The races in the Middle East may still change.
@@ -52,11 +61,11 @@ CALENDAR = [
     ("São Paulo", "interlagos", "2027-11-07"), ("Las Vegas", "vegas", "2027-11-20"),
     ("Qatar", "losail", "2027-12-05"), ("Abu Dhabi", "yas_marina", "2027-12-12")]
 
-# ---------- The six small tables ----------
+# ---------- The seven small tables ----------
 
 
 def seasons_there(root=HISTORY, silver_root=None) -> dict[int, Path]:
-    """season -> the silver folder with its results: 2010 to 2020 in data/history, and the newer ones
+    """season -> the silver folder with its results: 1950 to 2020 in data/history, and the newer ones
     in data/silver. A season that we do not have is just missing, and 2027 joins by itself."""
     found = {}
     for folder in (root / "silver", silver_root or SILVER_ROOT):
@@ -66,14 +75,18 @@ def seasons_there(root=HISTORY, silver_root=None) -> dict[int, Path]:
 
 
 def make_tables(root=HISTORY, silver_root=None) -> dict[str, pd.DataFrame]:
-    """Our own results since 2010, and the podiums and champions since 1950."""
+    """Results, standings, podiums and champions since 1950."""
     seasons = seasons_there(root, silver_root)
     if not seasons:
         raise FileNotFoundError(2, "No results yet", str(silver_root or SILVER_ROOT))
 
     def read(name):
-        return pd.concat([read_silver("jolpica", name, {"season": season}, folder)
-                          .assign(season=season) for season, folder in seasons.items()], ignore_index=True)
+        """One table of all seasons. The first seasons had no sprints, and no qualifying in Jolpica."""
+        parts = [read_silver("jolpica", name, {"season": season}, folder).assign(season=season)
+                 for season, folder in seasons.items()
+                 if silver_path("jolpica", name, {"season": season}, folder).exists()]
+        parts = [part for part in parts if len(part)]
+        return pd.concat(parts, ignore_index=True) if parts else pd.DataFrame(columns=STANDING_COLUMNS)
     results = pd.concat([read("results").assign(event="grand prix"),
                          read("sprint").assign(event="sprint")], ignore_index=True)
     # Jolpica also gives a retired car a position. It is only a place if position_text is a number.
@@ -90,6 +103,7 @@ def make_tables(root=HISTORY, silver_root=None) -> dict[str, pd.DataFrame]:
     return {"season_races": races, "season_results": results[RESULT_COLUMNS],
             "season_qualifying": qualifying,
             "season_drivers": people[["driver_id", "name", "nationality", "date_of_birth"]],
+            "season_standings": read("standings"),
             "podiums": track_history.read_podiums(root),
             "champions": track_history.read_champions(root)}
 
@@ -108,7 +122,9 @@ def day(moment) -> str:
 
 
 def clock(milliseconds: float) -> str:
-    """4986801 -> 1:23:06.801"""
+    """4986801 -> 1:23:06.801, and nothing if there is no time."""
+    if pd.isna(milliseconds):
+        return ""
     minutes, left = divmod(int(milliseconds), 60_000)
     return f"{minutes // 60}:{minutes % 60:02}:{left / 1000:06.3f}"
 
@@ -158,30 +174,43 @@ def one_season(table: pd.DataFrame, season: int) -> pd.DataFrame:
     return table[table["season"] == season]
 
 
+def one_race(table: pd.DataFrame, season: int, round_: int) -> pd.DataFrame:
+    return table[(table["season"] == season) & (table["round"] == round_)]
+
+
 # ---------- Results ----------
+
+
+def drivers_of_one_car(known: dict[str, str], cars: pd.DataFrame) -> str:
+    """Almost always one driver. In the 1950s two drivers could share a car: then both."""
+    return " / ".join(driver_cell(one.driver_id, known.get(one.driver_id, badges.driver_name(
+        one.driver_id)), one.constructor_id) for one in cars.itertuples())
 
 
 def race_list(tables: dict[str, pd.DataFrame], season: int) -> str:
     """All races of one season with their winner."""
     who, results = names(tables), one_season(tables["season_results"], season)
-    won = results[(results["event"] == "grand prix") & (results["place"] == 1)].set_index("round")
+    won = results[(results["event"] == "grand prix") & (results["place"] == 1)]
+    won = dict(list(won.groupby("round")))                    # two rows if two drivers shared the car
     first = one_season(tables["season_qualifying"], season).query("position == 1")
-    first = {row.round: driver_cell(row.driver_id, who.get(row.driver_id, badges.driver_name(
-        row.driver_id)), row.constructor_id) for row in first.itertuples()}
+    head = "First in qualifying"
+    if not set(won) <= set(first["round"]):                  # our source misses a qualifying
+        first, head = results[(results["event"] == "grand prix") & (results["grid"] == 1)], "Started first"
+    first = {round_: drivers_of_one_car(who, cars) for round_, cars in first.groupby("round")}
     rows = []
     for race in one_season(tables["season_races"], season).itertuples():
-        name, there = race_cell(race.race_name), race.round in won.index
+        name, there = race_cell(race.race_name), race.round in won
         start = [str(race.round), look.go_button(f"race:{season}:{race.round}", name) if there else name,
                  day(race.race_date_local), first.get(race.round, "")]
         if not there:
             rows.append([*start, "", "", "", ""])
             continue
-        best = won.loc[race.round]
-        rows.append([*start, driver_cell(best["driver_id"], who[best["driver_id"]],
-                                         best["constructor_id"]),
+        here = won[race.round]
+        best = here.iloc[0]
+        rows.append([*start, drivers_of_one_car(who, here),
                      team_cell(best["constructor_id"]), str(best["laps"]),
                      clock(best["race_time_ms"])])
-    return look.table(["Round", "Grand Prix", "Date", "First in qualifying", "Winner", "Team", "Laps",
+    return look.table(["Round", "Grand Prix", "Date", head, "Winner", "Team", "Laps",
                        "Time"], rows,
                       right=("Laps", "Time"))
 
@@ -193,21 +222,39 @@ def has_times(tables: dict[str, pd.DataFrame], season: int, round_: int) -> bool
 
 
 def qualifying_result(tables: dict[str, pd.DataFrame], season: int, round_: int) -> str:
-    """Qualifying with its three parts. Behind = the gap to the fastest car in the last part that
-    this driver reached, because the track often gets faster from part to part."""
+    """Qualifying with its parts. Behind = the gap to the fastest car in the last part that
+    this driver reached, because the track often gets faster from part to part.
+
+    Before 2006 there was only one time per driver. Early in 2005 two times were added up."""
     who, here = names(tables), one_season(tables["season_qualifying"], season)
     here = here[here["round"] == round_].sort_values("position")
-    fastest, timed, rows = here[PARTS].min(), has_times(tables, season, round_), []
+    parts = PARTS if season >= THREE_PARTS else [one for one in PARTS if here[one].notna().any()]
+    added = season == ADDED_UP and len(parts) == 2
+    here["sum"] = here[PARTS[0]] + here[PARTS[1]]
+    fastest, timed, rows = here[[*PARTS, "sum"]].min(), has_times(tables, season, round_), []
     for _, row in here.iterrows():
-        done = [part for part in PARTS if pd.notna(row[part])]
+        done = [part for part in (["sum"] if added else PARTS) if pd.notna(row[part])]
         gap = row[done[-1]] - fastest[done[-1]] if done else 0
         rows.append([str(int(row["position"])),
                      driver_button(who, row["driver_id"], row["constructor_id"]),
-                     team_cell(row["constructor_id"]), *[lap_clock(row[part]) for part in PARTS],
+                     team_cell(row["constructor_id"]), *[lap_clock(row[part]) for part in parts],
                      "" if not timed else "No time" if not done else "" if row["position"] == 1 else f"+{gap:.3f}"])
     kinds = ["best" if place == 1 else "" for place in here["position"]]
-    return look.table(["Place", "Driver", "Team", "Q1", "Q2", "Q3", "Behind"], rows,
-                      right=("Q1", "Q2", "Q3", "Behind"), kinds=kinds)
+    heads = ["Time"] if len(parts) == 1 else [part[:2].upper() for part in parts]
+    return look.table(["Place", "Driver", "Team", *heads, "Behind"], rows,
+                      right=(*heads, "Behind"), kinds=kinds)
+
+
+def qualifying_rule(season: int) -> str:
+    """How qualifying worked, in one or two sentences."""
+    if season >= THREE_PARTS:
+        return ("Everybody drives in Q1, and the slowest cars go out after Q1 and after Q2. Behind = "
+                "the gap to the fastest car in the last part that a driver reached.")
+    if season == ADDED_UP:
+        return ("In the first six races of 2005 the times of two laps were added up. After that, one "
+                "lap counted.")
+    return "In this season the best lap of every driver counted." if season < 2003 else (
+        "In this season every driver got one single lap.")
 
 
 def behind(row, winner) -> str:
@@ -219,7 +266,7 @@ def behind(row, winner) -> str:
     laps = int(winner["laps"] - row["laps"])
     if laps > 0:
         return f"+{laps} lap" + ("s" if laps > 1 else "")
-    if pd.isna(row["race_time_ms"]):
+    if pd.isna(row["race_time_ms"]) or pd.isna(winner["race_time_ms"]):
         return escape(row["status"])
     return f"+{(row['race_time_ms'] - winner['race_time_ms']) / 1000:.3f}"
 
@@ -234,6 +281,13 @@ def moved(row) -> str:
     return f'<span class="{"up" if places > 0 else "down"}">{places:+d}</span>'
 
 
+def start_place(row) -> str:
+    """0 = from the pit lane. In the first seasons it also means: not known, or not in the race."""
+    if pd.isna(row["grid"]) or (row["grid"] == 0 and row["season"] < OWN_COUNT):
+        return ""
+    return str(row["grid"]) if row["grid"] else "Pit lane"
+
+
 def race_result(tables: dict[str, pd.DataFrame], season: int, round_: int, event: str) -> str:
     """The full result of one Grand Prix or one sprint."""
     who, here = names(tables), one_season(tables["season_results"], season)
@@ -242,7 +296,7 @@ def race_result(tables: dict[str, pd.DataFrame], season: int, round_: int, event
     for _, row in here.iterrows():
         place = (str(int(row["place"])) if pd.notna(row["place"])
                  else NO_PLACE.get(row["position_text"], row["position_text"]))
-        grid = "Pit lane" if row["grid"] == 0 else str(row["grid"]) if pd.notna(row["grid"]) else ""
+        grid = start_place(row)
         rows.append([place, driver_button(who, row["driver_id"], row["constructor_id"]), team_cell(row["constructor_id"]),
                      grid, moved(row), str(row["laps"]), behind(row, winner), f"{row['points']:g}"])
     kinds = ["best" if one == 1 else "soft" if pd.isna(one) else "" for one in here["place"]]
@@ -250,23 +304,54 @@ def race_result(tables: dict[str, pd.DataFrame], season: int, round_: int, event
                       rows, right=("Start", "Won or lost", "Laps", "Time", "Points"), kinds=kinds)
 
 
+def old_words(tables: dict[str, pd.DataFrame], season: int, round_: int) -> str:
+    """What is different in an old race, for the line under the table."""
+    here = one_race(tables["season_results"], season, round_)
+    words = ""
+    shared = here[here["place"].notna() & (here["event"] == "grand prix")].duplicated("place")
+    if shared.any():
+        words += " The same place twice = two drivers shared one car" + (
+            " and the points." if season < 1958 else ". Since 1958 that gave no points.")
+    if one_race(tables["season_qualifying"], season, round_).empty:
+        words += " Our source has no qualifying for this race, only the start places."
+    return words
+
+
 # ---------- Standings ----------
 
 
+def points_rule(season: int, who: str) -> str:
+    """One or two sentences about the points, because the rules changed so often."""
+    if season >= OWN_COUNT:
+        return "Points include the sprints. Wins and podiums count only Grands Prix."
+    if season < FIRST_TEAM_TITLE and who == "teams":
+        return ("The teams have a title since 1958, so here they have no points. The order is: most "
+                "wins, then most podiums.")
+    return ("This is the official list. In many old seasons only the best results counted"
+            + (", and only the best car of a team" if who == "teams" and season < 1979 else "")
+            + ". All points = everything that was won, if that is not the same.")
+
+
 def count_places(results: pd.DataFrame, name: str) -> pd.DataFrame:
-    """Starts, wins and podiums in Grands Prix (no sprints), and the best place."""
+    """Starts, wins and podiums in Grands Prix (no sprints), and the best place. One car is one
+    podium for its team, also if two drivers shared it."""
     races = results[results["event"] == "grand prix"]
-    started = races[races["position_text"] != "W"]
+    started = races[~races["position_text"].isin(NOT_STARTED)]
+    steps = started[started["place"] <= 3].drop_duplicates(["round", "place", name])
     by = started.groupby(name)
     return pd.DataFrame({"starts": by["round"].nunique(),
-                         "wins": by["place"].apply(lambda place: int((place == 1).sum())),
-                         "podiums": by["place"].apply(lambda place: int((place <= 3).sum())),
-                         "best": by["place"].min()})
+                         "wins": steps[steps["place"] == 1].groupby(name).size(),
+                         "podiums": steps.groupby(name).size(),
+                         "best": by["place"].min()}).fillna({"wins": 0, "podiums": 0})
 
 
 def standing(tables: dict[str, pd.DataFrame], season: int, who: str) -> pd.DataFrame:
-    """The championship of one season. One row per driver or per team, the best first."""
+    """The championship of one season. One row per driver or per team, the best first.
+
+    earned = all points that were won. total = the points that counted."""
     results = one_season(tables["season_results"], season)
+    if season < OWN_COUNT:
+        return official_standing(tables, season, who)
     table = season_table(results, who, only_last=True)[["rank", WHO[who], "total", "behind"]]
     lost = table[WHO[who]].map(lambda name: PENALTIES.get((season, name), 0))
     if lost.any():
@@ -274,28 +359,59 @@ def standing(tables: dict[str, pd.DataFrame], season: int, who: str) -> pd.DataF
         table = table.sort_values(["total", "rank"], ascending=[False, True])
         table["rank"] = range(1, len(table) + 1)
         table["behind"] = table["total"].max() - table["total"]
+    table["earned"] = table["total"]
     return table.merge(count_places(results, WHO[who]), left_on=WHO[who], right_index=True,
                        how="left").rename(columns={WHO[who]: "id"}).fillna({"starts": 0, "wins": 0,
                                                                            "podiums": 0})
+
+
+def official_standing(tables: dict[str, pd.DataFrame], season: int, who: str) -> pd.DataFrame:
+    """The official list of an old season. Everybody without a place in it stands at the end, with an
+    empty rank. Before 1958 there was no title for teams, so there nobody has points."""
+    results = one_season(tables["season_results"], season)
+    found = count_places(results, WHO[who])
+    found["earned"] = results.groupby(WHO[who])["points"].sum()
+    listed = one_season(tables["season_standings"], season)
+    listed = listed[listed["who"] == who].set_index("id")[["place", "place_text", "points"]]
+    table = found.join(listed, how="outer").rename(columns={"place": "rank", "points": "total"})
+    table["rank"] = table["rank"].astype("float64")
+    if len(listed):
+        table["total"] = table["total"].fillna(0)
+    table["behind"] = table["total"].max() - table["total"]
+    table = table.fillna({"starts": 0, "wins": 0, "podiums": 0, "earned": 0, "place_text": "-"})
+    table = table.sort_values(["rank", "total", "wins", "podiums", "starts"],
+                              ascending=[True, False, False, False, False])
+    return table.rename_axis("id").reset_index()
+
+
+def rank_words(row) -> str:
+    """The place in the championship, or why there is none."""
+    return OUT_OF_THE_LIST.get(row["place_text"], "–") if pd.isna(row["rank"]) else f"{row['rank']:.0f}"
+
+
+def points_words(points: float) -> str:
+    return "–" if pd.isna(points) else f"{points:g}"
 
 
 def standing_html(tables: dict[str, pd.DataFrame], season: int, who: str,
                   ratings: dict[str, float] | None = None) -> str:
     """The championship. ratings = how fast every driver is without the car (drivers only)."""
     table, full = standing(tables, season, who), names(tables)
+    dropped = (table["earned"] - table["total"]).abs().gt(0.01).any()  # did every point count?
     teams = badges.teams_of(one_season(tables["season_results"], season))
     rows = []
     for row in table.itertuples():
         name = ([driver_button(full, row.id, teams[row.id]), team_cell(teams[row.id])]
                 if who == "drivers" else [look.go_button(f"teams:{row.id}", team_cell(row.id))])
-        rows.append([str(row.rank), *name, f"<b>{row.total:g}</b>",
-                     f"-{row.behind:g}" if row.behind else "", str(int(row.wins)),
+        rows.append([rank_words(row._asdict()), *name, f"<b>{points_words(row.total)}</b>",
+                     *([f"{row.earned:g}"] if dropped else []),
+                     f"-{row.behind:g}" if row.behind > 0 else "", str(int(row.wins)),
                      str(int(row.podiums))])
         if ratings:
             rows[-1].append(f"{ratings[row.id]:+.2f}%" if row.id in ratings else "")
-    heads = ["Place", *(["Driver", "Team"] if who == "drivers" else ["Team"]), "Points", "Behind",
-             "Wins", "Podiums", *(["Without the car"] if ratings else [])]
-    return look.table(heads, rows, right=("Points", "Behind", "Wins", "Podiums", "Without the car"),
+    heads = ["Place", *(["Driver", "Team"] if who == "drivers" else ["Team"]), "Points",
+             *(["All points"] if dropped else []), "Behind", "Wins", "Podiums", *(["Without the car"] if ratings else [])]
+    return look.table(heads, rows, right=("Points", "All points", "Behind", "Wins", "Podiums", "Without the car"),
                       kinds=["best" if rank == 1 else "" for rank in table["rank"]])
 
 
@@ -306,12 +422,20 @@ def career(tables: dict[str, pd.DataFrame], who: str) -> pd.DataFrame:
     """Wins and podiums since 1950, and the titles. The index is the id."""
     podiums, champions = tables["podiums"], tables["champions"]
     name = WHO[who]
-    races = podiums.drop_duplicates(["season", "round", "place", name])
+    races = podiums.drop_duplicates(["season", "round", "place", name])      # a shared car counts once
     titles = champions[champions["who"] == who].groupby("id").size()
     found = pd.DataFrame({"wins": races[races["place"] == 1].groupby(name).size(),
-                          "podiums": (podiums if who == "teams" else races).groupby(name).size(),
+                          "podiums": races.groupby(name).size(),
                           "titles": titles})
     return found.fillna(0).astype(int)
+
+
+def now_first(tables: dict[str, pd.DataFrame], who: str, label: dict[str, str]) -> list[str]:
+    """The ids for a select box: first everybody who raced in the newest season, then all others.
+    Both parts go from A to Z. label = the name of every id."""
+    results = tables["season_results"]
+    now = set(one_season(results, results["season"].max())[WHO[who]])
+    return sorted(label, key=lambda one: (one not in now, label[one].lower()))
 
 
 def numbers(tables: dict[str, pd.DataFrame], who: str, name: str) -> dict[str, int]:
@@ -319,9 +443,9 @@ def numbers(tables: dict[str, pd.DataFrame], who: str, name: str) -> dict[str, i
     return (table.loc[name] if name in table.index else pd.Series(0, table.columns)).to_dict()
 
 
-def season_numbers(rank: int, row) -> dict[str, str]:
+def season_numbers(row) -> dict[str, str]:
     """The four numbers of a card."""
-    return {"Place": str(int(rank)), "Points": f"{row['total']:g}", "Wins": str(int(row["wins"])),
+    return {"Place": rank_words(row), "Points": points_words(row["total"]), "Wins": str(int(row["wins"])),
             "Podiums": str(int(row["podiums"]))}
 
 
@@ -332,16 +456,18 @@ def driver_cards(tables: dict[str, pd.DataFrame], season: int) -> str:
     people = tables["season_drivers"].set_index("driver_id")
     results = one_season(tables["season_results"], season).sort_values("round")
     teams = badges.teams_of(results)                         # changed teams? Then the last one counts
-    numbers_ = results.drop_duplicates("driver_id", keep="last").set_index("driver_id")["car_number"]
+    numbers_ = results.groupby("driver_id")["car_number"].unique()
 
     def card(driver: str, words: str = "") -> str:
         drove = results.loc[results["driver_id"] == driver, "constructor_id"].unique()
         also = ", ".join(team_name(one) for one in drove if one != teams[driver])
         picture = badges.driver_image(driver, teams[driver]) + flag_html(
             people_flag(people["nationality"][driver]))
+        number = f"Number {numbers_[driver][0]}" if len(numbers_[driver]) == 1 else ""   # until about
+        also = f"also drove for {also}" if also else ""                   # 1973 it changed every race
         return look.small_card(people["name"][driver], escape(
-            f"{words}Number {numbers_[driver]}" + (f" · also drove for {also}" if also else "")),
-                               season_numbers(table["rank"][driver], table.loc[driver]),
+            " · ".join(part for part in (words, number, also) if part)),
+                               season_numbers(table.loc[driver]),
                                badges.colour(teams[driver]), picture, f"drivers:{driver}")
 
     groups, others = [], []
@@ -351,7 +477,7 @@ def driver_cards(tables: dict[str, pd.DataFrame], season: int) -> str:
         if len(here):
             groups.append(look.group(badges.team_image(team), team_name(team),
                                      [card(driver) for driver in here[:2]]))
-        others += [card(driver, f"{team_name(team)}, {races_word(table['starts'][driver])} · ")
+        others += [card(driver, f"{team_name(team)}, {races_word(table['starts'][driver])}")
                    for driver in here[2:]]
     if others:
         groups.append(look.group("", "Also drove this season", others, wide=True))
@@ -365,17 +491,18 @@ def races_word(number: float) -> str:
 def team_cards(tables: dict[str, pd.DataFrame], season: int) -> str:
     """One card per team: the two drivers with the most races, and one line for everybody else."""
     full, results = names(tables), one_season(tables["season_results"], season)
-    races = results[(results["event"] == "grand prix") & (results["position_text"] != "W")]
+    races = results[(results["event"] == "grand prix") & ~results["position_text"].isin(NOT_STARTED)]
     cards = []
     for row in standing(tables, season, "teams").itertuples():
-        drove = races[races["constructor_id"] == row.id]["driver_id"].value_counts()
+        drove = races[races["constructor_id"] == row.id].drop_duplicates(
+            ["round", "driver_id"])["driver_id"].value_counts()
         also = ", ".join(f"{full[one].split(maxsplit=1)[-1]} ({races_word(count)})"
                          for one, count in drove.iloc[2:].items())
         lines = "".join(driver_with_flag(tables, one) for one in drove.index[:2])
         also = escape(f"Also: {also}" if also else "")
         cards.append(look.small_card(
             team_name(row.id), f'{lines}<div class="also" title="{also}">{also}</div>',
-            season_numbers(row.rank, row._asdict()), badges.colour(row.id), badges.team_image(row.id),
+            season_numbers(row._asdict()), badges.colour(row.id), badges.team_image(row.id),
             f"teams:{row.id}"))
     return look.cards(*cards, even=True)
 
@@ -383,17 +510,16 @@ def team_cards(tables: dict[str, pd.DataFrame], season: int) -> str:
 def by_season(tables: dict[str, pd.DataFrame], who: str, name: str) -> str:
     """One driver or one team in every season that we have, the newest first."""
     rows = []
-    for season in sorted(tables["season_results"]["season"].unique(), reverse=True):
+    every = tables["season_results"]
+    for season in sorted(every.loc[every[WHO[who]] == name, "season"].unique(), reverse=True):
         table = standing(tables, season, who).set_index("id")
-        if name not in table.index:
-            continue
         row, results = table.loc[name], one_season(tables["season_results"], season)
         drove = results[results[WHO[who]] == name].sort_values("round")
         others = drove["constructor_id" if who == "drivers" else "driver_id"].drop_duplicates()
         cells = [team_cell(one) if who == "drivers" else driver_with_flag(tables, one) for one in others]
         best = "" if pd.isna(row["best"]) else str(int(row["best"]))
-        rows.append([str(season), f'<div class="several">{"".join(cells)}</div>', str(int(row["rank"])),
-                     f"{row['total']:g}", str(int(row["wins"])), str(int(row["podiums"])), best])
+        rows.append([str(season), f'<div class="several">{"".join(cells)}</div>', rank_words(row),
+                     points_words(row["total"]), str(int(row["wins"])), str(int(row["podiums"])), best])
     return look.table(["Season", "Team" if who == "drivers" else "Drivers", "Championship", "Points",
                        "Wins", "Podiums", "Best finish"], rows,
                       right=("Championship", "Points", "Wins", "Podiums", "Best finish"))

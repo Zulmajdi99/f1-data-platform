@@ -244,6 +244,86 @@ def test_the_cards_and_the_profiles(tables):
     assert "Ann A" in profile and '<td class="right">2</td>' in profile       # second, not 2.0
 
 
+# ---------- The old seasons ----------
+
+
+@pytest.fixture
+def old_tables(tables):
+    """1957: a and b share the winning car. Only the best results count, and c is taken off the list."""
+    now = tables["season_results"].query("event == 'grand prix'")
+    old = now.assign(season=1957, place=[1.0, 1.0, None], points=[4.0, 4.0, 3.0], grid=[1, 1, 0])
+    tables["season_results"] = pd.concat([old, tables["season_results"]], ignore_index=True)
+    tables["season_races"] = pd.concat([tables["season_races"].head(1).assign(season=1957),
+                                        tables["season_races"]], ignore_index=True)
+    tables["season_standings"] = pd.DataFrame({
+        "season": 1957, "who": "drivers", "id": ["b", "a", "c"], "place": [1, 2, None],
+        "place_text": ["1", "2", "D"], "points": [4.0, 2.0, 3.0], "wins": [1, 1, 0]})
+    return tables
+
+
+def test_an_old_season_shows_the_official_list(old_tables):
+    table = seasons_page.standing(old_tables, 1957, "drivers").set_index("id")
+    assert table.index.tolist() == ["b", "a", "c"]
+    assert table["total"].tolist() == [4, 2, 3] and table["earned"].tolist() == [4, 4, 3]
+    shown = seasons_page.standing_html(old_tables, 1957, "drivers")
+    assert "All points" in shown and "Disqualified" in shown
+    assert "All points" not in seasons_page.standing_html(old_tables, 2026, "drivers")
+
+
+def test_before_1958_the_teams_have_no_points(old_tables):
+    table = seasons_page.standing(old_tables, 1957, "teams")
+    assert table["total"].isna().all() and table["rank"].isna().all()
+    assert "nan" not in seasons_page.standing_html(old_tables, 1957, "teams")
+    assert "nan" not in seasons_page.team_cards(old_tables, 1957)
+    assert "since 1958" in seasons_page.points_rule(1957, "teams")
+
+
+def test_a_shared_car_is_one_win_for_its_team():
+    shared = pd.DataFrame({"event": "grand prix", "round": 1, "place": [1, 1, 3], "position_text": "1",
+                           "driver_id": ["a", "b", "b"], "constructor_id": "ferrari"})
+    team = seasons_page.count_places(shared, "constructor_id").loc["ferrari"]
+    assert (team["wins"], team["podiums"]) == (1, 2)
+    people = seasons_page.count_places(shared, "driver_id")
+    assert people["wins"].tolist() == [1, 1] and people["podiums"].tolist() == [1, 2]
+
+
+def test_an_old_race_has_two_winners_and_no_qualifying(old_tables):
+    shown = seasons_page.race_list(old_tables, 1957)
+    assert "Started first" in shown and "First in qualifying" not in shown
+    assert " / " in shown                                         # two winners in one car
+    assert "First in qualifying" in seasons_page.race_list(old_tables, 2026)
+    words = seasons_page.old_words(old_tables, 1957, 1)
+    assert "shared one car" in words and "no qualifying" in words
+    assert seasons_page.old_words(old_tables, 2026, 1) == ""
+    assert "Pit lane" not in seasons_page.race_result(old_tables, 1957, 1, "grand prix")
+
+
+@pytest.mark.parametrize(("season", "q2", "heads", "gap"), [
+    (1999, [None, None], ["Time"], "+1.000"),                     # one time
+    (2005, [90.0, 91.5], ["Q1", "Q2"], "+2.500")])                # two laps, added up
+def test_qualifying_before_it_had_three_parts(tables, season, q2, heads, gap):
+    tables["season_qualifying"] = pd.DataFrame({
+        "season": season, "round": 1, "driver_id": ["a", "b"], "constructor_id": "mercedes",
+        "position": [1, 2], "q1_seconds": [90.0, 91.0], "q2_seconds": q2, "q3_seconds": None}
+        ).astype({"q2_seconds": "float64", "q3_seconds": "float64"})
+    shown = seasons_page.qualifying_result(tables, season, 1)
+    assert gap in shown and all(f">{head}</th>" in shown for head in heads) and "Q3" not in shown
+
+
+def test_the_teams_of_today_stand_on_top(old_tables):
+    results = old_tables["season_results"]
+    results.loc[results["season"] == 1957, "constructor_id"] = "alta"
+    label = {"alta": "Alta", "red_bull": "Red Bull", "mercedes": "Mercedes"}
+    assert seasons_page.now_first(old_tables, "teams", label) == ["mercedes", "red_bull", "alta"]
+
+
+def test_old_teams_have_good_names_and_badges():
+    assert driver_car.team_name("cooper-climax") == "Cooper-Climax"
+    assert driver_car.team_name("mclaren-brm") == "McLaren-BRM"
+    assert badges.colour("cooper-climax") == badges.colour("cooper") != badges.NO_TEAM
+    assert badges.colour(None) == badges.NO_TEAM and badges.colour("unknown-team") == badges.NO_TEAM
+
+
 # ---------- The history of a track ----------
 
 

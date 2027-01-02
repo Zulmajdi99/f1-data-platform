@@ -666,22 +666,24 @@ def show_results(tables: dict) -> None:
     st.button("All races", icon=":material/arrow_back:", key="results_back", on_click=lambda:
               st.session_state.update({f"results_race_{season}": 0}))
     sprint = (results[results["round"] == round_]["event"] == "sprint").any()
-    event = right.radio("Which one?", ["Grand Prix", *(["Sprint"] if sprint else []), "Qualifying"],
+    timed = not seasons_page.one_race(tables["season_qualifying"], season, round_).empty
+    event = right.radio("Which one?", ["Grand Prix", *(["Sprint"] if sprint else []),
+                                       *(["Qualifying"] if timed else [])],
                         horizontal=True, key=f"results_event_{season}_{round_}")
     if event == "Qualifying":
         with section(f"{races[round_]} {season}, qualifying"):
             clickable(write_once("qualifying_result", season, round_), "click_qualifying")
             if not seasons_page.has_times(tables, season, round_):
                 st.info("Our source has the places of this qualifying, but not the lap times.")
-            st.caption("Everybody drives in Q1, and the slowest cars go out after Q1 and after Q2. Behind = "
-                       "the gap to the fastest car in the last part that a driver reached. The start of "
-                       "the race can be different, because of penalties, or a sprint in 2021 and 2022."
+            st.caption(seasons_page.qualifying_rule(season) + " The start of "
+                       "the race can be different, because of penalties"
+                       + (", or a sprint in 2021 and 2022." if season in (2021, 2022) else ".")
                        + (" This is the qualifying for the Grand Prix, not for the sprint." if sprint
                           else ""))
         return
     with section(f"{races[round_]} {season}" + (", the sprint" if event == "Sprint" else "")):
         clickable(write_once("race_result", season, round_, seasons_page.EVENTS[event]), "click_result")
-        st.caption("Click a driver to see every season. Won or lost = places between the start and the finish. Green = went forward.")
+        st.caption("Click a driver to see every season. Won or lost = places between the start and the finish. Green = went forward." + seasons_page.old_words(tables, season, round_))
 
 
 def ratings_of(season: int) -> dict[str, float]:
@@ -704,7 +706,7 @@ def show_standings(tables: dict) -> None:
     ratings = ratings_of(season) if who == "drivers" else None
     with section(f"The championship of {season}"):
         clickable(write_once("standing_html", season, who, ratings), "click_standings")
-        words = f"Click a {who.removesuffix('s')} to see every season. Points include the sprints. Wins and podiums count only Grands Prix."
+        words = f"Click a {who.removesuffix('s')} to see every season. " + seasons_page.points_rule(season, who)
         if ratings:
             words += (" Without the car = our own estimate from \"Driver or car?\": race pace in % "
                       "against an average driver in the same car. So you see who is high because of "
@@ -721,7 +723,7 @@ def show_profile(tables: dict, who: str) -> None:
     else:
         label = {one: driver_car.team_name(one)
                  for one in tables["season_results"]["constructor_id"].unique()}
-    ids = sorted(label, key=lambda one: label[one].lower())
+    ids = seasons_page.now_first(tables, who, label)
     with section("One driver, season by season" if who == "drivers" else
                  "One team, season by season"):
         people = tables["season_drivers"].set_index("driver_id")["nationality"]
@@ -736,7 +738,8 @@ def show_profile(tables: dict, who: str) -> None:
                                                      ("Podiums", "podiums")], strict=True):
             box.metric(title, every[key])
         st.html(write_once("by_season", who, name))
-        st.caption("The three big numbers count everything since 1950, Grands Prix only. The table starts in "
+        st.caption(f"In the list, the {who} of {tables['season_results']['season'].max()} come first, and then "
+                   "all others from A to Z. You can also type a name. The three big numbers count everything since 1950, Grands Prix only. The table starts in "
                    f"{tables['season_results']['season'].min()}." + (" A team that changed its name starts again at 0: "
                    "Audi was Sauber before, and RB was AlphaTauri." if who == "teams" else ""))
 
@@ -745,6 +748,8 @@ def show_people(tables: dict, who: str) -> None:
     """The cards of all drivers or all teams of one season, and one profile."""
     season = choose_season(tables, who, st.columns(3)[0])
     clickable(write_once("driver_cards" if who == "drivers" else "team_cards", season), f"click_{who}")
+    if who == "teams" and season < seasons_page.FIRST_TEAM_TITLE:
+        st.caption(seasons_page.points_rule(season, who))
     show_profile(tables, who)
 
 
@@ -775,7 +780,7 @@ def show_track_history(tables: dict, names: dict) -> None:
     st.caption("The colour of a driver is the team of the newest win here. At most 12 names.")
     with section("Every race here"):
         clickable(write_once("winners_html", track), "click_history")
-        st.caption("Click a race since 2010 to see its result. Only results, back to 1950. In the 1950s two drivers could share one car, so a race "
+        st.caption("Click a race to see its result. In the 1950s two drivers could share one car, so a race "
                    "can have two winners. In old seasons a team counts apart for every engine, like "
                    "Lotus-Climax and Lotus-Ford.")
 
@@ -871,7 +876,7 @@ st.html(flags_style())
 st.html(look.behind_the_title(look.chequered_flag()))
 with st.container(key="top"):
     st.title("The :red[pit wall]")
-    st.html('<div class="fan">Race strategy, title fights and predictions, '
+    st.html('<div class="fan">Race strategy, predictions and results since 1950, '
             'built from real race data</div>')
 try:
     names, known, luck, duels = learn_once()
@@ -935,7 +940,7 @@ with history_group:
             show_champions(seasons_tables)
         st.caption("Results from [Jolpica-F1](https://github.com/jolpica/jolpica-f1), under "
                    "[CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/), not for sale. "
-                   "Points, places and wins are counted again by us.")
+                   "Wins and podiums are counted by us, points too since 2010.")
 
 # ---------- Against the teams ----------
 

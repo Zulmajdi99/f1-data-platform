@@ -16,6 +16,14 @@
   - date and time are both UTC, but Las Vegas 2024 is one day too early (a mistake in the
     source, repaired by START_CORRECTIONS in silver.py)
   - a start time that was moved on the day may still show the old time (São Paulo 2024)
+  - in long downloads it asks us to wait about a minute after 30 to 40 requests (HTTP 429), also
+    below the official limits. The client waits and tries again
+  - qualifying: nothing before 1994, 83 races missing from 1994 to 2002, complete since 2003
+  - until 1964 a driver can have two rows in one race, because drivers could take over a car. Two
+    drivers can share one place, and until 1957 also the points
+  - before 1991 the official points can be lower than all points together, because only the best
+    results counted. So old standings come from driverstandings and constructorstandings
+  - a few cars of the 1950s have the word "None" as their number
 
 ## OpenF1
 - Base URL: https://api.openf1.org/v1/

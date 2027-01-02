@@ -34,7 +34,7 @@ def test_only_what_the_page_needs_goes_online(make_tables, monkeypatch, tmp_path
                              "next_chances.parquet", "next_test.parquet", "podiums.parquet",
                              "pre_race.parquet", "season_drivers.parquet",
                              "season_qualifying.parquet", "season_races.parquet",
-                             "season_results.parquet",
+                             "season_results.parquet", "season_standings.parquet",
                              "sim_results.parquet", "sim_rules.parquet", "sim_story.parquet",
                              "surprises.parquet", "team_pace.parquet", "teammate_gaps.parquet",
                              "track_laps.parquet"]

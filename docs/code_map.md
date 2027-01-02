@@ -24,6 +24,7 @@ Ask the websites for data, and keep every answer exactly as it came (bronze).
 | [`incremental.py`](../src/f1platform/incremental.py) | Finds out which races are missing, and gets only those | 08 |
 | [`fastf1_sync.py`](../src/f1platform/fastf1_sync.py) | Gets the raw timing files of 2021 and 2022 | 18 |
 | [`history.py`](../src/f1platform/history.py) | Gets the old seasons, 2010 to 2020: results and qualifying | 49 |
+| [`first_seasons.py`](../src/f1platform/first_seasons.py) | Gets and checks the first seasons, 1950 to 2009, with the official standings | 56 |
 | [`track_history.py`](../src/f1platform/track_history.py) | Gets every podium and every champion since 1950 |  |
 
 ## 2. Clean the data
@@ -150,7 +151,7 @@ Start the work, and watch if it goes well.
 | `dags/practice_pit_stop.py` | The practice DAG, to learn Airflow |
 | `migrations/env.py` | Connects Alembic to our database |
 | `migrations/versions/0001` to `0005` | Every change to the PostgreSQL tables, in order |
-| `tests/` | 72 test files. Most follow one rule: `test_silver.py` tests `silver.py` |
+| `tests/` | 73 test files. Most follow one rule: `test_silver.py` tests `silver.py` |
 | `tests/conftest.py`, `tests/fakes.py` | Helpers for the tests, such as a fake internet and a fake clock |
 | `__init__.py` | Empty. It tells Python that the folder is a package |
 

@@ -33,7 +33,14 @@ FOLDER = settings.data_dir / "features"
 KINDS = ["Qualifying", "Race"]
 BLUE = "#3d9bff"
 TEAMS = {"rb": "RB", "mclaren": "McLaren", "alphatauri": "AlphaTauri", "hrt": "HRT",
-         "bmw_sauber": "BMW Sauber", "lotus_f1": "Lotus F1"}      # the others: Title Case
+         "bmw_sauber": "BMW Sauber", "lotus_f1": "Lotus F1",
+         "alfa": "Alfa Romeo", "bar": "BAR", "brm": "BRM", "lago": "Talbot-Lago", "leyton": "Leyton House",
+         "moda": "Andrea Moda", "hill": "Embassy Hill", "tomaso": "De Tomaso", "eurobrun": "Euro Brun",
+         "butterworth": "Aston Butterworth", "vhristensen": "Christensen", "seren": "Serenissima",
+         "pw": "Pratt & Whitney", "spyker_mf1": "Spyker MF1", "mf1": "MF1"} | {
+             name: name.upper() for name in ["afm", "ags", "ats", "bmw", "brp", "emw", "enb", "era", "hwm",
+                                             "jbw", "lds", "lec", "mbm", "osca", "ram", "re"]}
+# The others: Title Case. An old team can have two names, chassis and engine: "cooper-climax".
 
 # ---------- The two small tables ----------
 
@@ -82,7 +89,8 @@ def read_ratings(folder=None) -> dict[str, Season]:
 
 
 def team_name(constructor_id: str) -> str:
-    return TEAMS.get(constructor_id, constructor_id.replace("_", " ").title())
+    return "-".join(TEAMS.get(part, part.replace("_", " ").title())
+                    for part in constructor_id.split("-"))
 
 
 def driver_name(driver_id: str) -> str:
