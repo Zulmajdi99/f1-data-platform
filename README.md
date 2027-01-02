@@ -203,6 +203,19 @@ is 2027.
 
 ![The diary tab: the sealed first page and the bets for 2027](docs/diary.png)
 
+### Do older seasons help?
+
+The same models, learning from 2010 on instead of 2021 on. The rules were fixed before the test.
+
+| Model | Result with 11 more seasons |
+|---|---|
+| Podium | A draw: a better miss in 5 of 5 seasons, but so little that it can be luck |
+| Finishing place | Worse by 0.03 places per driver |
+| Driver or car? (qualifying) | A draw: closer for 12 of 21 pairs of teammates, and 14 were needed |
+
+So the models still learn from 2021 on. More data is not always better: before 2021 there were more
+cars and more breakdowns, and drivers change over the years.
+
 ### Results and history
 
 A quieter part of the page, with facts and no predictions: the calendar of 2027, results, qualifying and
