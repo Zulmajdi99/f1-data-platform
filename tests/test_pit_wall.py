@@ -103,7 +103,8 @@ def no_results():
 
 
 @pytest.fixture
-def page(monkeypatch, tmp_path):
+def open_page(monkeypatch, tmp_path):
+    """Small made-up tables, and a function that opens one page: open_page("race_strategy")."""
     laps = make_laps(safety_car=(5, 6, 30))
     # give the small races long stints on both tyres, so that there is something to choose
     monkeypatch.setattr(laps_module, "read_laps", lambda: laps)
@@ -120,14 +121,19 @@ def page(monkeypatch, tmp_path):
     monkeypatch.setattr(simulator_page, "THROWS", 100)
     monkeypatch.setattr(diary, "FOLDER", tmp_path / "diary")
     monkeypatch.setattr(pit_wall, "NEW_RACES", {})
-    return AppTest.from_file(str(PAGE), default_timeout=60).run()
+    return lambda name: go_to(AppTest.from_file(str(PAGE), default_timeout=60).run(), name)
+
+
+def go_to(page, name):
+    """Click on another page in the menu."""
+    return page.switch_page(f"views/{name}.py").run()
 
 
 def start_the_race(page):
     return next(button for button in page.button if "Start the race" in button.label).click().run()
 
 
-def test_the_old_races_play_2026_too(page, monkeypatch):
+def test_the_old_races_play_2026_too(open_page, monkeypatch):
     """The newest season is on top, and the other tabs still learn without it."""
     laps = laps_module.read_laps()
     newest = laps[laps["season"] == laps["season"].max()].assign(season=2026)
@@ -138,7 +144,7 @@ def test_the_old_races_play_2026_too(page, monkeypatch):
     learned = []
     learn = strategy.learn
     monkeypatch.setattr(strategy, "learn", lambda laps: learned.append(laps) or learn(laps))
-    page = AppTest.from_file(str(PAGE), default_timeout=60).run()
+    page = open_page("beat_the_teams")
     assert not page.exception
     options = page.selectbox(key="old_race").options
     assert len(options) == 4 and [name[:4] for name in options] == ["2026", "2026", "2024", "2023"]
@@ -146,12 +152,12 @@ def test_the_old_races_play_2026_too(page, monkeypatch):
     assert max(laps["season"].max() for laps in learned) == 2024
 
 
-def test_a_race_that_you_cannot_play_says_why(page, monkeypatch):
+def test_a_race_that_you_cannot_play_says_why(open_page, monkeypatch):
     laps = laps_module.read_laps()
     rain = laps[laps["season"] == laps["season"].max()].assign(season=2025, label="rain race")
     monkeypatch.setattr(laps_module, "read_laps", lambda: pd.concat([laps, rain]))
     st.cache_resource.clear()
-    page = AppTest.from_file(str(PAGE), default_timeout=60).run()
+    page = open_page("beat_the_teams")
     box = page.selectbox(key="old_race")
     assert box.value == "2024 Test"                     # we start with a race that you can play
     assert "not playable" in box.options[0]
@@ -161,17 +167,18 @@ def test_a_race_that_you_cannot_play_says_why(page, monkeypatch):
                for info in page.info)
 
 
-def test_a_new_track_says_that_it_uses_the_average(page, monkeypatch):
+def test_a_new_track_says_that_it_uses_the_average(open_page, monkeypatch):
     monkeypatch.setattr(pit_wall, "NEW_RACES", {"sepang": ("A New Grand Prix", 56)})
     st.cache_resource.clear()
-    page = AppTest.from_file(str(PAGE), default_timeout=60).run()
+    page = open_page("race_strategy")
     page.selectbox(key="circuit").set_value("sepang").run()
     assert not page.exception
     assert page.slider(key="laps_sepang").value == 56
     assert any("Sepang is a new track" in info.value for info in page.info)
 
 
-def test_play_against_the_teams(page):
+def test_play_against_the_teams(open_page):
+    page = open_page("beat_the_teams")
     assert page.selectbox(key="old_race").options == ["2024 Test", "2023 Test"]      # newest on top
     page.radio(key="old_stops").set_value(1).run()
     page.number_input(key="old_stop_40_1_0").set_value(25).run()
@@ -182,7 +189,8 @@ def test_play_against_the_teams(page):
                for box in [*page.success, *page.info, *page.warning])
 
 
-def test_the_safety_car_asks_a_question(page):
+def test_the_safety_car_asks_a_question(open_page):
+    page = open_page("beat_the_teams")
     page.radio(key="old_stops").set_value(2).run()
     page.number_input(key="old_stop_40_2_0").set_value(12).run()
     page.number_input(key="old_stop_40_2_1").set_value(32).run()
@@ -193,15 +201,54 @@ def test_the_safety_car_asks_a_question(page):
     assert not page.error
 
 
-def test_the_page_works(page):
-    assert not page.exception
+def tabs_of(page):
+    return [tab.label.split(" ", 1)[1] for tab in page.tabs]
+
+
+def test_every_page_has_its_own_tabs(open_page):
+    """The menu shows the same pages everywhere, and only the open page runs."""
+    wanted = {
+        "start_page": [],
+        "results_history": [],                                   # there are no results yet
+        "race_strategy": ["Best plan", "Tyres", "Track", "Undercut", "Safety car", "Strategy risk",
+                          "Beat the computer"],
+        "beat_the_teams": [],
+        "season_analysis": ["Driver or car?", "Title fight", "Simulator", "2027 forecast",
+                            "Prediction diary"]}
+    page = open_page("start_page")
+    for name, tabs in wanted.items():
+        go_to(page, name)
+        assert not page.exception
+        assert tabs_of(page) == tabs
+        assert len(page.title) == (1 if name == "start_page" else 0)        # the big title
+        assert any("not associated in any way with the Formula 1" in box.value for box in page.caption)
+
+
+def test_the_start_page_counts_the_races(open_page, tmp_path):
+    page = open_page("start_page")
+    assert any("All races since 1950" in box.value for box in page.caption)
+    podiums = pd.DataFrame({"season": [1950, 1950, 1951], "round": [1, 1, 1]})
+    podiums.to_parquet(tmp_path / "podiums.parquet")
+    page.run()
+    assert any("All 2 races since 1950" in box.value for box in page.caption)
+
+
+def test_the_boxes_remember_your_choice_on_another_page(open_page):
+    page = open_page("race_strategy")
+    page.slider(key="cost_test").set_value(12.0).run()
+    page.selectbox(key="old_tyre").set_value("SOFT").run()
+    go_to(page, "season_analysis")
+    go_to(page, "start_page")
+    go_to(page, "race_strategy")
+    assert page.slider(key="cost_test").value == 12.0
+    assert page.selectbox(key="old_tyre").value == "SOFT"
+    page.button(key="reset").click().run()
+    assert page.slider(key="cost_test").value != 12.0
+
+
+def test_the_race_strategy_page_works(open_page):
+    page = open_page("race_strategy")
     assert page.metric[0].value == "1"
-    assert any("not associated in any way with the Formula 1" in box.value for box in page.caption)
-    assert [tab.label.split(" ", 1)[1] for tab in page.tabs] == [
-        "One race", "Best plan", "Engineer", "Track", "Undercut", "Safety car", "Strategy risk",
-        "Beat the computer", "Against the teams",
-        "The season", "Driver or car?", "Title fight", "Simulator", "2027 forecast",
-        "Prediction diary", "Results & history"]
     page.radio(key="mine_stops").set_value(2).run()
     assert not page.exception
     page.slider(key="cost_test").set_value(12.0).run()
@@ -212,19 +259,21 @@ def test_the_page_works(page):
     assert not page.exception
 
 
-def test_the_boxes_stand_inside_one_race(page, monkeypatch):
+def test_the_boxes_stand_above_the_tabs(open_page, monkeypatch):
+    page = open_page("race_strategy")
     assert not page.sidebar.children
-    one_race = page.tabs[0]
-    assert [box.label for box in one_race.selectbox][:2] == ["Grand Prix", "Start on"]
+    assert [box.label for box in page.main.selectbox][:2] == ["Grand Prix", "Start on"]
     plans = strategy.all_strategies             # and now a race without any sensible plan
     monkeypatch.setattr(strategy, "all_strategies", lambda circuit: plans(circuit).head(0))
     page.run()
     assert not page.exception
     assert any("Change one of the boxes" in box.value for box in page.warning)
-    assert any("python -m f1platform title" in box.value for box in page.info)  # the other groups still work
+    go_to(page, "season_analysis")                                              # the other pages still work
+    assert any("python -m f1platform title" in box.value for box in page.info)
 
 
-def test_the_button_brings_the_real_values_back(page):
+def test_the_button_brings_the_real_values_back(open_page):
+    page = open_page("race_strategy")
     real = page.slider(key="cost_test").value
     assert page.button(key="reset").disabled
     page.slider(key="cost_test").set_value(12.0).run()
@@ -234,7 +283,8 @@ def test_the_button_brings_the_real_values_back(page):
     assert page.slider(key="wear_test").value == 100
 
 
-def test_the_track_tab(page):
+def test_the_track_tab(open_page):
+    page = open_page("race_strategy")
     assert any("python -m f1platform tracks" in box.value for box in page.info)
     parts = []
     for number, name in enumerate(["test", "b", "c", "d"]):     # four small made-up tracks
@@ -251,7 +301,8 @@ def test_the_track_tab(page):
     assert not any("python -m f1platform tracks" in box.value for box in page.info)
 
 
-def test_the_driver_or_car_tab(page):
+def test_the_driver_or_car_tab(open_page):
+    page = open_page("season_analysis")
     assert any("python -m f1platform drivers" in box.value for box in page.info)
     driver_car.save_tables(make_small_tables(), driver_car.FOLDER)
     page.run()
@@ -273,7 +324,8 @@ def test_the_driver_or_car_tab(page):
     assert not page.exception
 
 
-def test_the_title_fight_tab(page):
+def test_the_title_fight_tab(open_page):
+    page = open_page("season_analysis")
     assert any("python -m f1platform title" in box.value for box in page.info)
     driver_car.save_tables(make_small_championship(), title_page.FOLDER)
     page.run()
@@ -303,7 +355,8 @@ def test_the_title_fight_tab(page):
     assert not page.exception
 
 
-def test_the_simulator_tab(page):
+def test_the_simulator_tab(open_page):
+    page = open_page("season_analysis")
     assert any("python -m f1platform simulator" in box.value for box in page.info)
     driver_car.save_tables(make_small_simulator(), simulator_page.FOLDER)
     page.run()
@@ -324,7 +377,8 @@ def test_the_simulator_tab(page):
     assert not page.exception
 
 
-def test_the_forecast_tab(page):
+def test_the_forecast_tab(open_page):
+    page = open_page("season_analysis")
     assert any("python -m f1platform forecast" in box.value for box in page.info)
     driver_car.save_tables(make_small_forecast(), forecast_page.FOLDER)
     page.run()
@@ -340,7 +394,8 @@ def test_the_forecast_tab(page):
     assert not page.exception
 
 
-def test_more_what_if(page):
+def test_more_what_if(open_page):
+    page = open_page("race_strategy")
     page.slider(key="laps_test").set_value(60).run()
     assert page.metric[3].value == "60 laps"
     page.selectbox(key="start_test").set_value("HARD").run()
@@ -356,7 +411,7 @@ def test_without_the_lap_table_the_page_explains_what_to_do(monkeypatch):
     def missing():
         raise FileNotFoundError
     monkeypatch.setattr(laps_module, "read_laps", missing)
-    page = AppTest.from_file(str(PAGE), default_timeout=60).run()
+    page = go_to(AppTest.from_file(str(PAGE), default_timeout=60).run(), "race_strategy")
     assert "python -m f1platform features" in page.error[0].value
 
 
@@ -367,7 +422,8 @@ def test_the_pictures_can_be_made():
     assert np.isfinite(pit_wall.plan_seconds(make_circuit(), ["SOFT", "HARD"], [10]))
 
 
-def test_the_diary_tab(page, tmp_path):
+def test_the_diary_tab(open_page, tmp_path):
+    page = open_page("season_analysis")
     assert any("The diary is still empty" in box.value for box in page.info)
     title = {"drivers": {"antonelli": 0.6, "max_verstappen": 0.4}, "teams": {"mercedes": 1.0}}
     podium = {"podium": {"antonelli": 0.9}, "simple_podium": {"antonelli": 1.0}}
@@ -387,7 +443,8 @@ def test_the_diary_tab(page, tmp_path):
     assert any(box.label == "Better than the simple rule" for box in page.metric)
 
 
-def test_the_results_and_history_tabs(page, tmp_path):
+def test_the_results_and_history_tabs(open_page, tmp_path):
+    page = open_page("results_history")
     assert any("python -m f1platform seasons" in box.value for box in page.info)
     track_history.download(FakeClient(), tmp_path / "history", until=1959)
     make_silver(tmp_path / "silver")

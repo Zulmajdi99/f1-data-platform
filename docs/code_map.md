@@ -3,7 +3,7 @@
 Every Python file, with its purpose. The eight groups follow the way of the data: first get it, then
 clean it, then use it, and at the end show it.
 
-![The eight groups of files](code_map.png)
+![The eight groups of files](code_map_2.png)
 
 The number behind a file is the notebook about it. Every file starts with a few lines of text that
 explain it, so you can also open the file and read the top.
@@ -114,6 +114,7 @@ Show everything in the browser. These files mostly draw.
 
 | File in `src/f1platform` | Its purpose | Notebook |
 |---|---|---|
+| [`page_parts.py`](../src/f1platform/page_parts.py) | The parts that more than one page uses, such as the boxes of a strategy |  |
 | [`pit_wall.py`](../src/f1platform/pit_wall.py) | The thinking behind the strategy tabs | 38 |
 | [`engineer.py`](../src/f1platform/engineer.py) | Pit windows, tyre charts and radio messages | 38 |
 | [`driver_car.py`](../src/f1platform/driver_car.py) | The tab "Driver or car?" |  |
@@ -121,7 +122,7 @@ Show everything in the browser. These files mostly draw.
 | [`simulator_page.py`](../src/f1platform/simulator_page.py) | The tab "Simulator" |  |
 | [`forecast_page.py`](../src/f1platform/forecast_page.py) | The tab "2027 forecast" |  |
 | [`diary_page.py`](../src/f1platform/diary_page.py) | The tab "Prediction diary" |  |
-| [`seasons_page.py`](../src/f1platform/seasons_page.py) | The group "Results & history" |  |
+| [`seasons_page.py`](../src/f1platform/seasons_page.py) | The page "Results & history" |  |
 | [`look.py`](../src/f1platform/look.py) | The look: black, red lines, glowing cards |  |
 | [`badges.py`](../src/f1platform/badges.py) | Our own badges for drivers and teams |  |
 | [`flags.py`](../src/f1platform/flags.py) | The small round flags |  |
@@ -144,8 +145,13 @@ Start the work, and watch if it goes well.
 
 | File | Its purpose |
 |---|---|
-| `app/pit_wall_page.py` | The page itself. It puts all tabs together |
-| `online/streamlit_app.py` | The front door of the online page |
+| `app/pit_wall_page.py` | The front door of the page: the look, the menu on top and the footer |
+| `app/views/start_page.py` | The start page: the big title and the four cards |
+| `app/views/results_history.py` | The page "Results & history" |
+| `app/views/race_strategy.py` | The page "Race strategy" |
+| `app/views/beat_the_teams.py` | The page "Beat the teams" |
+| `app/views/season_analysis.py` | The page "Season analysis" |
+| `online/streamlit_app.py` | The front door of the online page. It opens `app/pit_wall_page.py` |
 | `online/make_tables.py` | Makes the small copy of the tables for the online page |
 | `dags/f1_weekly.py` | Tells Airflow what to do every Tuesday |
 | `dags/practice_pit_stop.py` | The practice DAG, to learn Airflow |

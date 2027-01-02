@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pandas as pd
 import pytest
+from streamlit.testing.v1 import AppTest
 
 ONLINE = Path(__file__).resolve().parents[1] / "online"
 
@@ -38,7 +39,7 @@ def test_only_what_the_page_needs_goes_online(make_tables, monkeypatch, tmp_path
                              "sim_results.parquet", "sim_rules.parquet", "sim_story.parquet",
                              "surprises.parquet", "team_pace.parquet", "teammate_gaps.parquet",
                              "track_laps.parquet"]
-    for name in ("laps", "pre_race"):           # "Against the teams" also plays 2026
+    for name in ("laps", "pre_race"):           # "Beat the teams" also plays 2026
         assert pd.read_parquet(tmp_path / "features" / f"{name}.parquet")["season"].max() == 2026
     assert "grid" not in pd.read_parquet(tmp_path / "features" / "pre_race.parquet")
 
@@ -47,8 +48,16 @@ def test_the_page_needs_no_other_packages():
     """If a new tab needs a new package, online/requirements.txt must get it too."""
     code = ("import sys\n"
             "from f1platform import driver_car, engineer, features, look, replay\n"
-            "from f1platform import badges, diary_page, forecast_page, seasons_page, title_page, tracks\n"
+            "from f1platform import badges, diary_page, forecast_page, page_parts, seasons_page, title_page, tracks\n"
             "big = {'torch', 'mlflow', 'duckdb', 'psycopg', 'matplotlib', 'alembic'}\n"
             "sys.exit(', '.join(big & set(sys.modules)) or 0)\n")      # any name here = an error
     answer = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True)
     assert answer.returncode == 0, answer.stderr
+
+
+def test_the_online_door_opens_the_same_pages(monkeypatch):
+    monkeypatch.setenv("F1_DATA_DIR", "")           # the door changes this, and pytest puts it back
+    page = AppTest.from_file(str(ONLINE / "streamlit_app.py"), default_timeout=60).run()
+    assert not page.exception
+    assert len(page.title) == 1
+    assert any("A learning project" in box.value for box in page.caption)

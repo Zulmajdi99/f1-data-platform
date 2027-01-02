@@ -29,9 +29,30 @@ STYLE = """<style>
 .stTabs [data-testid="stTab"] p { color: #fafafa; font-weight: 700; }
 .stTabs [data-testid="stTab"]:hover { background: #343742; }
 .stTabs [data-testid="stTab"][aria-selected="true"] { background: #e3182a; }
-.stTabs .stTabs [data-testid="stTab"] { padding: 6px 14px; }
-.stTabs .stTabs [data-testid="stTab"][aria-selected="true"] {
-    background: #3a1016; box-shadow: inset 0 0 0 1.5px #ff2d3d; }
+.stMainBlockContainer { padding-top: 3.2rem; }
+.st-key-menu { gap: .4rem 1.9rem; border-bottom: 1px solid #3a3f4a; padding-bottom: .7rem; }
+.st-key-menu a, .st-key-menu a:hover { background: none; padding: 4px 0; }
+.st-key-menu a p { color: #a5acb8; font-size: 1.05rem; font-weight: 600; }
+.st-key-menu a:hover p, .st-key-menu [class*="st-key-menu_open"] a p { color: #fafafa; }
+.st-key-menu [class*="_start"] a p { color: #fafafa; font-size: 1.5rem; font-weight: 400;
+    font-family: 'Racing Sans One', 'Chakra Petch', sans-serif; text-transform: uppercase; }
+.st-key-menu [class*="_start"] .stMarkdownColoredText { color: #ff2d3d !important; }
+.st-key-menu .stHtml, .st-key-menu .stElementContainer:has(.line) { width: 1px !important; min-width: 0; }
+.st-key-menu .line { width: 1px; height: 24px; margin: 0; background: #4a505c; }
+@media (max-width: 800px) { .st-key-menu .line { display: none; } }
+.above { color: #a5acb8; font-weight: 700; text-transform: uppercase; margin-top: 14px; }
+[class*="st-key-door_"] { position: relative; background: #1f2228; border: 1px solid #3a3f4a;
+    border-radius: 12px; padding: 20px 48px 20px 82px; gap: 0; min-height: 126px; justify-content: center; transition: border-color .2s, box-shadow .2s; }
+[class*="st-key-door_"]:hover { border-color: #ff2d3d; box-shadow: 0 0 22px rgba(255,45,61,.28); }
+[class*="st-key-door_"]::after { content: "\\203A"; position: absolute; right: 24px; top: 50%;
+    transform: translateY(-50%); color: #a5acb8; font-size: 1.6rem; }
+[class*="st-key-door_"] * { position: static; }      /* so that the link can grow to the whole card */
+[class*="st-key-door_"] a { background: none !important; padding: 0; gap: 0; }
+[class*="st-key-door_"] a > span:first-child { width: 0; min-width: 0; margin: 0; }     /* the icon stands apart */
+[class*="st-key-door_"] a::after { content: ""; position: absolute; inset: 0; z-index: 1; }   /* click anywhere */
+[class*="st-key-door_"] a p { font-family: 'Chakra Petch', sans-serif; font-size: 1.45rem; font-weight: 700; }
+[class*="st-key-door_"] a [data-testid="stIconMaterial"] { position: absolute; left: 28px; top: 50%;
+    transform: translateY(-50%); color: #ff2d3d; font-size: 2.2rem; }
 .cards { display: flex; gap: 18px; flex-wrap: wrap; }
 .card { flex: 1 1 300px; background: #1f2228; border: 1px solid #3a3f4a; border-radius: 12px;
         padding: 18px 22px; }

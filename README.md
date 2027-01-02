@@ -14,9 +14,11 @@ best pit stops, and a championship simulator plays the rest of the season.
 Choose a Grand Prix, change the rules of the race, and try to beat the strategies of the real teams.
 Put any driver in any car, play the title fight again, and read the sealed predictions for 2027.
 Or look things up: results, standings, the calendar, every champion, and the history of every track.
+The start page shows four cards: **Results & history**, with what really happened since 1950, and
+**Race strategy**, **Beat the teams** and **Season analysis**, with what this project calculated.
 Nothing to install. If the page is asleep, one click wakes it up.
 
-[![The pit wall: the map of Monza, coloured by speed](docs/pit_wall.png)](https://dee-pit-wall.streamlit.app/)
+[![The start page of the pit wall: a menu on top, and a card for every page](docs/start_page.png)](https://dee-pit-wall.streamlit.app/)
 
 *Work in progress: see the [roadmap](#roadmap).*
 
@@ -201,7 +203,7 @@ of the page before it, so a change in an old page is found. In a rehearsal on 20
 chances were better than a simple rule in 10 of 20 races, which did not pass our test. The real test
 is 2027.
 
-![The diary tab: the sealed first page and the bets for 2027](docs/diary.png)
+![The diary tab: the sealed first page and the bets for 2027](docs/diary_2.png)
 
 ### Do older seasons help?
 
@@ -222,7 +224,7 @@ there are no lap times or tyres, and qualifying is only complete since 2003.
 
 ### Results and history
 
-A quieter part of the page, with facts and no predictions: the calendar of 2027, results, qualifying and
+The page "Results & history" has facts and no predictions: the calendar of 2027, results, qualifying and
 standings since 1950, drivers, teams, champions, and who won most on every track. Two
 things are our own: the standings show how fast a driver is without the car, and the calendar shows what
 the diary says.
@@ -232,9 +234,9 @@ seasons only the best results counted: in 1988 Prost won 105 points and Senna 94
 so Senna was champion. So the standings before 2010 are the official ones, with all won points next to
 them. We checked 1950 to 2009 against the official lists: all podiums and all wins are equal.
 
-![The championship of 1988: fewer points counted than were won](docs/standings_1988.png)
+![The championship of 1988: fewer points counted than were won](docs/standings_1988_2.png)
 
-![The history of Sepang: every winner since 1999](docs/track_history.png)
+![The history of Sepang: every winner since 1999](docs/track_history_2.png)
 
 ### What a model may know
 
@@ -368,6 +370,10 @@ python -m f1platform diary
 python -m f1platform diary --check
 ```
 
+`app/pit_wall_page.py` is only the front door: the look, the menu and the footer. Every page is its own
+file in `app/views`, and only the page that you open runs. What you choose stays there when you go to
+another page, until you refresh the browser.
+
 The online version starts from `online/streamlit_app.py` and reads a small copy of the tables in
 `online/tables`. Make a new copy with `python online/make_tables.py`. After a push, the online page
 updates itself.
@@ -473,6 +479,7 @@ Airflow image to test the DAGs. Both are skipped on a laptop.
 - [x] Phase 7, part 3: driver or car, the title fight, a championship simulator, the 2027 forecast and
   the prediction diary
 - [x] Results, standings, calendar, champions and the history of every track on the page
+- [x] A start page and a menu on top, with one file for every page
 - [ ] During 2027: a new page in the diary after every race
 - [ ] Phase 8: our own API
 

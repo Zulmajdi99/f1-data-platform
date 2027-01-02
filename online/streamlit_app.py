@@ -4,6 +4,7 @@ The online computer only has what is on GitHub. So before the page starts, we te
 code is (src) and where the small copy of the tables is (online/tables).
 """
 import os
+import runpy
 import sys
 from pathlib import Path
 
@@ -15,8 +16,7 @@ os.environ["F1_DATA_DIR"] = str(HERE / "tables")
 if str(PROJECT / "src") not in sys.path:
     sys.path.insert(0, str(PROJECT / "src"))
 
-st.navigation([st.Page(PROJECT / "app" / "pit_wall_page.py", title="The pit wall")],
-              position="hidden").run()
+runpy.run_path(str(PROJECT / "app" / "pit_wall_page.py"))        # the same front door as on the laptop
 st.caption(
     "Data: [OpenF1](https://openf1.org) and [Jolpica-F1](https://github.com/jolpica/jolpica-f1), "
     "changed and combined for this project, under "
