@@ -772,11 +772,12 @@ def show_track_history(tables: dict, names: dict) -> None:
     ids = list(listed)
     track = choose("Track", ids, "sepang", "history_track", listed.get, st.columns(2)[0])
     story = seasons_page.track_story(podiums, track)
-    boxes = st.columns([2, 3, 5, 5])
+    boxes = st.container(key="track_facts").columns([2, 3, 5, 5, 4])
     boxes[0].metric("Races", story["races"])
     boxes[1].metric("First and last", f"{story['first']} - {story['last']}")
-    boxes[2].metric("Most wins, driver", seasons_page.best_words(story["drivers"]))
-    boxes[3].metric("Most wins, team", seasons_page.best_words(story["teams"]))
+    boxes[2].metric("Last winner", story["newest"])
+    boxes[3].metric("Most wins, driver", seasons_page.best_words(story["drivers"]))
+    boxes[4].metric("Most wins, team", seasons_page.best_words(story["teams"]))
     try:
         points = open_tracks(names)[1]
         lap = points[points["circuit_id"] == track]

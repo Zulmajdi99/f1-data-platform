@@ -125,6 +125,7 @@ STYLE = """<style>
 .one { display: inline-flex; align-items: center; gap: 9px; vertical-align: middle; }
 .pill { display: inline-block; padding: 1px 10px; border-radius: 999px; background: #3a1016;
         box-shadow: inset 0 0 0 1px #ff2d3d; font-size: .8rem; }
+.st-key-track_facts [data-testid="stMetricValue"] { font-size: 1.5rem; }   /* five in a row */
 </style>"""
 
 

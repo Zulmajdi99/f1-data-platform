@@ -334,6 +334,9 @@ def test_the_story_of_sepang(tables):
     story = seasons_page.track_story(tables["podiums"], "sepang")
     assert (story["races"], story["first"], story["last"]) == (3, 1951, 2026)
     assert story["drivers"] == (["Bob B", "Ann A"], 2)            # both share the car of 1951
+    first = tables["podiums"].query("season == 1951")
+    assert set(seasons_page.track_story(first, "sepang")["newest"].split(" / ")) == {"Ann A", "Bob B"}
+    assert story["newest"] in ("Ann A", "Bob B")                  # one winner in 2026
     assert seasons_page.best_words(story["drivers"]) == "B, A · 2"
     assert seasons_page.best_words((["a", "b", "c"], 1)) == "3 share it · 1"
     assert seasons_page.best_words((["Bob B"], 1)) == "Bob B · 1"

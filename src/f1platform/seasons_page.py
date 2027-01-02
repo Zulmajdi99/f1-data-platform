@@ -629,7 +629,7 @@ def most(won: pd.DataFrame, column: str) -> pd.DataFrame:
 
 
 def track_story(podiums: pd.DataFrame, track: str) -> dict:
-    """The few facts on top: how many races, when, and who won most."""
+    """The few facts on top: how many races, when, who won last and who won most."""
     here = podiums[podiums["circuit_id"] == track]
     won = here[here["place"] == 1]
     label = {**dict(zip(won["driver_id"], won["driver"], strict=True)),
@@ -639,7 +639,9 @@ def track_story(podiums: pd.DataFrame, track: str) -> dict:
         table = most(won, column)
         top = table[table["wins"] == table["wins"].max()]
         return [label[one] for one in top[column]], int(table["wins"].max())
-    return {"races": len(won.drop_duplicates(["season", "round"])), "first": int(here["season"].min()),
+    newest = won[won["date"] == won["date"].max()]                # two rows for a shared car
+    return {"newest": " / ".join(newest["driver"]), "races": len(won.drop_duplicates(["season", "round"])),
+            "first": int(here["season"].min()),
             "last": int(here["season"].max()), "drivers": winners("driver_id"),
             "teams": winners("constructor_id")}
 
