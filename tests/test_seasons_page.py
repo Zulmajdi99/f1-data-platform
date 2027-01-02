@@ -314,7 +314,10 @@ def test_the_teams_of_today_stand_on_top(old_tables):
     results = old_tables["season_results"]
     results.loc[results["season"] == 1957, "constructor_id"] = "alta"
     label = {"alta": "Alta", "red_bull": "Red Bull", "mercedes": "Mercedes"}
-    assert seasons_page.now_first(old_tables, "teams", label) == ["mercedes", "red_bull", "alta"]
+    assert seasons_page.now_first(old_tables, "teams", label) == [
+        "mercedes", "red_bull", seasons_page.BARRIER, "alta"]
+    del label["alta"]                                             # nobody below it? Then no barrier
+    assert seasons_page.now_first(old_tables, "teams", label) == ["mercedes", "red_bull"]
 
 
 def test_old_teams_have_good_names_and_badges():

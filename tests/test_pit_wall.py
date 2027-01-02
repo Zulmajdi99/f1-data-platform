@@ -391,8 +391,12 @@ def test_the_results_and_history_tabs(page, tmp_path):
     assert any("python -m f1platform seasons" in box.value for box in page.info)
     track_history.download(FakeClient(), tmp_path / "history", until=1959)
     make_silver(tmp_path / "silver")
-    driver_car.save_tables(
-        seasons_page.make_tables(tmp_path / "history", tmp_path / "silver"), tmp_path)
+    tables = seasons_page.make_tables(tmp_path / "history", tmp_path / "silver")
+    for name in ("season_results", "season_drivers"):              # "old" does not race any more
+        old = tables[name].query("driver_id == 'a'").head(1).assign(driver_id="old")
+        old = old.assign(season=2012) if "season" in old else old.assign(name="Old O")
+        tables[name] = pd.concat([tables[name], old], ignore_index=True)
+    driver_car.save_tables(tables, tmp_path)
     page.run()
     assert not page.exception
     assert page.selectbox(key="history_track").options[0].endswith("Sepang, Malaysia")
@@ -406,4 +410,7 @@ def test_the_results_and_history_tabs(page, tmp_path):
     page.radio(key="standings_who").set_value("Teams").run()
     page.selectbox(key="profile_drivers").set_value("a").run()
     assert not page.exception
+    page.selectbox(key="profile_drivers").set_value(seasons_page.BARRIER).run()
+    assert not page.exception
+    assert page.selectbox(key="profile_drivers").value == "a"      # the barrier is not a choice
     assert any("qualifying" in box.value for box in page.subheader)

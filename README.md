@@ -75,7 +75,7 @@ Telemetry stays in Parquet, because it is too large to be worth copying.
 `log_run` has one row per command and `log_check` has one row per check. The logbook only watches:
 if PostgreSQL is off, the download still works.
 
-![The health report: every race since 2010 as a green or yellow square](docs/health_report.png)
+![The top of the health report: every race since 1950 as a green or yellow square](docs/health_report.png)
 
 ## Machine learning
 

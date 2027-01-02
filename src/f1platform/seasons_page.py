@@ -42,6 +42,7 @@ NO_PLACE = {"R": "Out", "W": "No start", "D": "Disqualified", "E": "Excluded", "
 PENALTIES = {(2020, "racing_point"): 15}         # brake ducts copied from Mercedes
 OWN_COUNT = 2010                        # from this season on we count the points ourselves
 THREE_PARTS, ADDED_UP = 2006, 2005      # Q1, Q2 and Q3 since 2006; two laps added up in 2005
+BARRIER = "barrier"                     # the line in a select box, not a real driver or team
 NOT_STARTED = ["W", "F"]                # did not start, or was too slow in qualifying
 OUT_OF_THE_LIST = {"D": "Disqualified", "E": "Excluded"}
 
@@ -431,11 +432,13 @@ def career(tables: dict[str, pd.DataFrame], who: str) -> pd.DataFrame:
 
 
 def now_first(tables: dict[str, pd.DataFrame], who: str, label: dict[str, str]) -> list[str]:
-    """The ids for a select box: first everybody who raced in the newest season, then all others.
-    Both parts go from A to Z. label = the name of every id."""
+    """The ids for a select box: first everybody who raced in the newest season, then all others,
+    with a BARRIER between them. Both parts go from A to Z. label = the name of every id."""
     results = tables["season_results"]
     now = set(one_season(results, results["season"].max())[WHO[who]])
-    return sorted(label, key=lambda one: (one not in now, label[one].lower()))
+    a_to_z = sorted(label, key=lambda one: label[one].lower())
+    today, before = [one for one in a_to_z if one in now], [one for one in a_to_z if one not in now]
+    return [*today, BARRIER, *before] if today and before else a_to_z
 
 
 def numbers(tables: dict[str, pd.DataFrame], who: str, name: str) -> dict[str, int]:

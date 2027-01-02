@@ -627,11 +627,19 @@ def clickable(html: str, key: str) -> None:
     clicks(data={"html": html}, key=key, on_go_change=go)
 
 
+def jump_back(key: str) -> None:
+    """Somebody clicked the barrier in a list. It is not a real choice, so keep the last one."""
+    if st.session_state[key] == seasons_page.BARRIER:
+        st.session_state[key] = st.session_state[f"{key}_before"]
+
+
 def choose(label: str, options: list, first, key: str, format_func, place=st):
     """A select box that a click can fill in too. first = the choice at the start."""
     if key not in st.session_state:
         st.session_state[key] = first if first in options else options[0]
-    return place.selectbox(label, options, key=key, format_func=format_func)
+    st.session_state[f"{key}_before"] = st.session_state[key]
+    return place.selectbox(label, options, key=key, format_func=format_func, on_change=jump_back,
+                           args=(key,))
 
 
 def show_schedule(tables: dict) -> None:
@@ -728,7 +736,11 @@ def show_profile(tables: dict, who: str) -> None:
                  "One team, season by season"):
         people = tables["season_drivers"].set_index("driver_id")["nationality"]
 
+        newest = tables["season_results"]["season"].max()
+
         def shown(one: str) -> str:
+            if one == seasons_page.BARRIER:
+                return f"────────  Previous {who}  ────────"
             return f"{people_flag(people[one])} {label[one]}" if who == "drivers" else badges.with_badge(one)
 
         first = {"drivers": "max_verstappen", "teams": "mercedes"}[who]
@@ -738,8 +750,8 @@ def show_profile(tables: dict, who: str) -> None:
                                                      ("Podiums", "podiums")], strict=True):
             box.metric(title, every[key])
         st.html(write_once("by_season", who, name))
-        st.caption(f"In the list, the {who} of {tables['season_results']['season'].max()} come first, and then "
-                   "all others from A to Z. You can also type a name. The three big numbers count everything since 1950, Grands Prix only. The table starts in "
+        st.caption(f"In the list, the {who} of {newest} come first. Below the line are "
+                   "all others, from A to Z. You can also type a name. The three big numbers count everything since 1950, Grands Prix only. The table starts in "
                    f"{tables['season_results']['season'].min()}." + (" A team that changed its name starts again at 0: "
                    "Audi was Sauber before, and RB was AlphaTauri." if who == "teams" else ""))
 
